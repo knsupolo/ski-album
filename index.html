@@ -28,6 +28,7 @@
       --slope:light-dark(#0b4fd6,#5b8dff);
       --ticket:#ff6a1a;
       --kid1:#2f7bff; --kid2:#ff8a00; --kid3:#ff4f9a;}
+    /* 색 테마는 app.js의 THEMES가 위 색 변수를 바꿔서 적용 (설정 → 색 테마) */
     :root[data-theme=light]{color-scheme:light}
     :root[data-theme=dark]{color-scheme:dark}
     *{box-sizing:border-box;min-width:0}
@@ -51,13 +52,62 @@
     .stub::after{content:'';position:absolute;right:-9px;top:50%;width:18px;height:18px;margin-top:-9px;border-radius:50%;background:var(--bg)}
     .thumbs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
     .thumbs img{aspect-ratio:1;object-fit:cover;border-radius:8px;width:100%}
-    .grid-media{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px}
+    .grid-media{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px}
+    /* 사진 크기: 작게·중간·크게 */
+    .grid-media.size-S{grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:4px}
+    .grid-media.size-L{grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:10px}
+    /* 자세히: 사진 아래에 날짜·태그·설명 */
+    .grid-media.is-detail{gap:12px}
+    .mcard{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+    .mcard .tile{border-radius:0}
+    .meta{padding:8px 10px;font-size:13px;line-height:1.4}
+    .size-S .meta{padding:6px;font-size:12px}
+    /* 스키 데이 카드 크기 */
+    .day-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
+    .day-grid.size-S{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:8px}
+    .day-grid.size-L{grid-template-columns:1fr}
+    .stub-date{font-size:30px}
+    .day-grid.size-S .ticket{grid-template-columns:78px minmax(0,1fr)}
+    .day-grid.size-S .stub-date{font-size:24px}
+    .day-grid.size-L .stub-date{font-size:38px}
+    /* 보기 도구 막대 */
+    .toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+    .seg{display:inline-flex;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:3px;gap:2px;flex-wrap:wrap}
+    .seg-btn{min-height:38px;min-width:44px;padding:0 10px;border-radius:9px;font-weight:700;font-size:14px;color:var(--sub);background:none;border:0;cursor:pointer}
+    .seg-btn[aria-pressed=true]{background:var(--slope);color:#fff}
+    .seg-btn:focus-visible{outline:3px solid var(--ticket);outline-offset:1px}
+    .period{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px;font-weight:800;font-size:18px;border-bottom:2px solid var(--line);padding-bottom:6px;margin-bottom:10px}
+    .period>span:first-child{border-left:5px solid var(--ticket);padding-left:8px}
+    /* 폴더 색 동그라미, 테마 카드 */
+    .swatch{width:36px;height:36px;border-radius:50%;border:3px solid var(--card);box-shadow:0 0 0 1px var(--line);cursor:pointer}
+    .swatch[aria-pressed=true]{box-shadow:0 0 0 3px var(--ink)}
+    .theme-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+    .theme-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:10px 12px;border-radius:14px;border:2px solid;cursor:pointer;text-align:left;min-height:64px}
+    .theme-card[aria-pressed=true]{box-shadow:0 0 0 2px var(--slope)}
+    .dot{display:inline-block;width:16px;height:16px;border-radius:50%;border:1px solid rgba(0,0,0,.12)}
+    select{font-size:16px;min-height:44px;width:100%;border:1px solid var(--line);border-radius:12px;padding:0 10px;background:var(--bg);color:var(--ink);font-weight:400}
     .tile{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;cursor:pointer;border:0;padding:0;background:var(--line)}
     .tile img{width:100%;height:100%;object-fit:cover;display:block}
     .badge{position:absolute;display:flex;align-items:center;justify-content:center;border-radius:999px;background:rgba(0,0,0,.55);color:#fff}
-    .hero{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;height:150px;border-radius:0 0 22px 22px;overflow:hidden}
-    .hero img{width:100%;height:100%;object-fit:cover}
-    @media(max-width:600px){.hero{grid-template-columns:repeat(4,minmax(0,1fr));height:120px}.hero img:nth-child(n+5){display:none}}
+    .badge.play{left:50%;top:50%;width:40px;height:40px;margin:-20px 0 0 -20px}
+    .badge.star{right:6px;top:6px;width:28px;height:28px;background:var(--ticket)}
+    .size-S .badge.play{width:30px;height:30px;margin:-15px 0 0 -15px}
+    /* 상단 배경 사진: 칸마다 사진 전체가 보이게(contain) + 뒤에 같은 사진을 흐림·흑백·컬러로 채움 */
+    .hero{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;height:190px;border-radius:0 0 22px 22px;overflow:hidden;background:var(--ink)}
+    .hslot{position:relative;overflow:hidden;transition:opacity .45s}
+    .hslot.fading{opacity:0}
+    .hslot img{position:absolute;inset:0;width:100%;height:100%}
+    .hbg{object-fit:cover;transform:scale(1.25)}
+    .hfg{object-fit:contain;filter:drop-shadow(0 4px 10px rgba(0,0,0,.35))}
+    .fx-blur .hbg{filter:blur(14px) brightness(.85) saturate(1.2)}
+    .fx-mono .hbg{filter:grayscale(1) blur(6px) brightness(.7) contrast(1.1)}
+    .fx-mono .hfg{filter:grayscale(.15) drop-shadow(0 4px 10px rgba(0,0,0,.35))}
+    .fx-color .hbg{filter:blur(18px) saturate(1.8) brightness(1.05)}
+    .fx-color::after{content:'';position:absolute;inset:0;background:linear-gradient(160deg,var(--slope),transparent 60%,var(--ticket));opacity:.28;mix-blend-mode:multiply;pointer-events:none}
+    @media(max-width:900px){.hero{grid-template-columns:repeat(3,minmax(0,1fr));height:170px}.hslot:nth-child(n+4){display:none}}
+    @media(max-width:520px){.hero{grid-template-columns:repeat(2,minmax(0,1fr));height:150px}.hslot:nth-child(n+3){display:none}}
+    @media(prefers-reduced-motion:reduce){.hslot{transition:none}}
+    .vframe{width:min(100%,960px);aspect-ratio:16/9;max-height:calc(100svh - 230px);border:0;border-radius:10px;background:#000}
     .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
     .tab{flex:1;min-height:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:13px;font-weight:700;color:var(--sub);background:none;border:0;cursor:pointer}
     .tab[aria-current=page]{color:var(--slope)}
@@ -81,7 +131,9 @@
         <input id="lockInput2" type="password" autocomplete="new-password" class="mt-1 mb-4">
       </div>
       <button id="lockBtn" type="submit" class="btn btn-main w-full">들어가기</button>
-      <p id="lockHint" class="sub text-sm mt-4" hidden>체험 모드: 아무 비밀번호나 넣으면 관리자로, <b>family</b>를 넣으면 가족 보기로 들어가요.</p>
+      <button id="lockRestart" type="button" class="btn btn-ghost w-full mt-2" hidden>비밀번호부터 다시</button>
+      <p id="lockHint" class="sub text-sm mt-4" hidden>체험 모드: 아무 비밀번호나 넣으면 관리자로(다음 화면 확인 코드 <b>123456</b>), <b>family</b>를 넣으면 가족 보기로 들어가요.</p>
+      <p id="lockCodeHint" class="sub text-sm mt-4" hidden>체험 모드: 확인 코드는 <b>123456</b>이에요. 실제 앱에서는 내 Gmail로 와요.</p>
     </form>
   </section>
 
@@ -105,7 +157,7 @@
   <nav id="tabbar" class="tabbar" hidden>
     <div class="wrap flex" style="padding-left:max(4vw,8px);padding-right:max(4vw,8px)">
       <button class="tab" data-route="home"><i data-lucide="ticket" class="w-5 h-5"></i>스키 데이</button>
-      <button class="tab" data-route="kids"><i data-lucide="users" class="w-5 h-5"></i>아이별</button>
+      <button class="tab" data-route="kids"><i data-lucide="users" class="w-5 h-5"></i>가족별</button>
       <button class="tab" data-route="best"><i data-lucide="star" class="w-5 h-5"></i>베스트</button>
       <button class="tab" data-route="settings"><i data-lucide="settings" class="w-5 h-5"></i>설정</button>
     </div>
@@ -114,7 +166,10 @@
   <!-- 크게 보기 -->
   <div id="viewer" class="viewer" hidden role="dialog" aria-modal="true" aria-label="사진 크게 보기"></div>
 
+  <!-- 순서 중요: 가짜 데이터 → 설정·데이터 → 화면 그리기 → 버튼 동작 -->
   <script src="dummy.js"></script>
   <script src="app.js"></script>
+  <script src="render.js"></script>
+  <script src="events.js"></script>
 </body>
 </html>
