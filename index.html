@@ -72,11 +72,16 @@
   <section id="lockScreen" class="wrap" style="min-height:100svh;display:flex;align-items:center;justify-content:center" hidden>
     <form id="lockForm" class="card p-6 w-full" style="max-width:380px">
       <p class="display text-3xl mb-1">스키 가족 앨범</p>
-      <p class="sub mb-5">가족 비밀번호를 입력해 주세요.</p>
-      <label for="lockInput" class="font-bold text-sm">비밀번호</label>
+      <p id="lockDesc" class="sub mb-5">비밀번호를 입력해 주세요.</p>
+      <label for="lockInput" id="lockLabel" class="font-bold text-sm">비밀번호</label>
       <input id="lockInput" type="password" autocomplete="current-password" class="mt-1 mb-4">
+      <!-- 처음 한 번: 관리자 비밀번호 만들기 (확인 칸) -->
+      <div id="lockConfirmWrap" hidden>
+        <label for="lockInput2" class="font-bold text-sm">한 번 더 입력</label>
+        <input id="lockInput2" type="password" autocomplete="new-password" class="mt-1 mb-4">
+      </div>
       <button id="lockBtn" type="submit" class="btn btn-main w-full">들어가기</button>
-      <p class="sub text-sm mt-4">1단계 미리보기: 아무 비밀번호나 넣으면 관리자로, <b>family</b>를 넣으면 가족 보기로 들어가요.</p>
+      <p id="lockHint" class="sub text-sm mt-4" hidden>체험 모드: 아무 비밀번호나 넣으면 관리자로, <b>family</b>를 넣으면 가족 보기로 들어가요.</p>
     </form>
   </section>
 
@@ -109,6 +114,7 @@
   <!-- 크게 보기 -->
   <div id="viewer" class="viewer" hidden role="dialog" aria-modal="true" aria-label="사진 크게 보기"></div>
 
+  <script src="dummy.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
