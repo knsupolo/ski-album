@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>스키 가족 앨범</title>
+  <meta name="claude:viewport-fit-sides" content="cover">
+  <!-- 글꼴: 제목은 굵은 고딕, 본문은 읽기 편한 고딕 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Gothic+A1:wght@400;600;800&display=swap" rel="stylesheet">
+  <!-- Tailwind v4 브라우저 CDN (빌드 도구 없이 사용) -->
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.11"></script>
+  <!-- Lucide 아이콘 -->
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <style>
+    /* VOICE 생활(가족 취미 기록), 따뜻하고 신나는 톤
+       IDEA 스키장 리프트권: 날마다 한 장씩 모이는 리프트권 묶음
+       PICTURE 첫 화면 위쪽에 이번 시즌 사진 모자이크 띠, 그 아래 리프트권 카드
+       COLOUR 눈 흰색 바탕, 깊은 슬로프 파랑, 리프트권 형광 주황 포인트, 아이별 색 3개
+       TYPE Black Han Sans(제목) + Gothic A1(본문)
+       LAYOUT PC는 카드 2열, 폰은 1열 + 아래 탭 */
+    :root{color-scheme:light dark;
+      --bg:light-dark(#f7fafc,#0b1424);
+      --card:light-dark(#ffffff,#13203a);
+      --ink:light-dark(#0b1b33,#e8eef8);
+      --sub:light-dark(#4a5b75,#a8b6cc);
+      --line:light-dark(#dbe3ee,#24365a);
+      --slope:light-dark(#0b4fd6,#5b8dff);
+      --ticket:#ff6a1a;
+      --kid1:#2f7bff; --kid2:#ff8a00; --kid3:#ff4f9a;}
+    :root[data-theme=light]{color-scheme:light}
+    :root[data-theme=dark]{color-scheme:dark}
+    *{box-sizing:border-box;min-width:0}
+    [hidden]{display:none!important} /* 숨김이 다른 display 규칙에 덮이지 않게 */
+    html,body{margin:0}
+    body{background:var(--bg);color:var(--ink);font:16px/1.55 'Gothic A1',system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+    .wrap{max-width:1100px;margin:0 auto;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+    .display{font-family:'Black Han Sans','Gothic A1',sans-serif;font-weight:400;letter-spacing:-.01em;line-height:1.1}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:18px}
+    .sub{color:var(--sub)}
+    .btn{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:12px;font-weight:700;padding:0 14px;cursor:pointer}
+    .btn:focus-visible,.tab:focus-visible{outline:3px solid var(--ticket);outline-offset:2px}
+    .btn-main{background:var(--slope);color:#fff}
+    .btn-ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
+    .btn:disabled{opacity:.5;cursor:not-allowed}
+    .chip{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;color:#fff;white-space:nowrap}
+    /* 리프트권 카드: 왼쪽 날짜 띠 + 펀치 구멍 */
+    .ticket{display:grid;grid-template-columns:96px minmax(0,1fr);overflow:hidden;position:relative;text-align:left;width:100%;cursor:pointer}
+    .ticket:hover{border-color:var(--slope)}
+    .stub{background:var(--ticket);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px 6px;position:relative}
+    .stub::after{content:'';position:absolute;right:-9px;top:50%;width:18px;height:18px;margin-top:-9px;border-radius:50%;background:var(--bg)}
+    .thumbs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+    .thumbs img{aspect-ratio:1;object-fit:cover;border-radius:8px;width:100%}
+    .grid-media{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px}
+    .tile{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;cursor:pointer;border:0;padding:0;background:var(--line)}
+    .tile img{width:100%;height:100%;object-fit:cover;display:block}
+    .badge{position:absolute;display:flex;align-items:center;justify-content:center;border-radius:999px;background:rgba(0,0,0,.55);color:#fff}
+    .hero{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;height:150px;border-radius:0 0 22px 22px;overflow:hidden}
+    .hero img{width:100%;height:100%;object-fit:cover}
+    @media(max-width:600px){.hero{grid-template-columns:repeat(4,minmax(0,1fr));height:120px}.hero img:nth-child(n+5){display:none}}
+    .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+    .tab{flex:1;min-height:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:13px;font-weight:700;color:var(--sub);background:none;border:0;cursor:pointer}
+    .tab[aria-current=page]{color:var(--slope)}
+    .viewer{position:fixed;inset:0;z-index:50;background:rgba(5,10,20,.94);display:flex;flex-direction:column;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+    .viewer img{max-height:calc(100svh - 230px);max-width:100%;object-fit:contain;margin:auto;border-radius:10px}
+    input[type=text],input[type=password],input[type=url]{font-size:16px;min-height:44px;width:100%;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:var(--bg);color:var(--ink)}
+    @media(prefers-reduced-motion:no-preference){.ticket{transition:transform .15s}.ticket:active{transform:scale(.98)}}
+  </style>
+</head>
+<body>
+  <!-- 잠금 화면 (비밀번호 입력 전에는 앨범이 안 보임) -->
+  <section id="lockScreen" class="wrap" style="min-height:100svh;display:flex;align-items:center;justify-content:center" hidden>
+    <form id="lockForm" class="card p-6 w-full" style="max-width:380px">
+      <p class="display text-3xl mb-1">스키 가족 앨범</p>
+      <p class="sub mb-5">가족 비밀번호를 입력해 주세요.</p>
+      <label for="lockInput" class="font-bold text-sm">비밀번호</label>
+      <input id="lockInput" type="password" autocomplete="current-password" class="mt-1 mb-4">
+      <button id="lockBtn" type="submit" class="btn btn-main w-full">들어가기</button>
+      <p class="sub text-sm mt-4">1단계 미리보기: 아무 비밀번호나 넣으면 관리자로, <b>family</b>를 넣으면 가족 보기로 들어가요.</p>
+    </form>
+  </section>
+
+  <!-- 앱 본문 -->
+  <div id="app" hidden>
+    <div id="hero" class="hero" aria-hidden="true"></div>
+    <header class="wrap pt-5 pb-3 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 class="display text-4xl">26/27 스키 가족 앨범</h1>
+        <p id="seasonSummary" class="sub mt-1"></p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="roleChip" class="chip" style="background:var(--slope)"></span>
+        <button id="syncBtn" class="btn btn-main" data-action="sync"><i data-lucide="refresh-cw" class="w-4 h-4"></i>새 사진 불러오기</button>
+      </div>
+    </header>
+    <main id="view" class="wrap pb-6"></main>
+  </div>
+
+  <!-- 아래 탭 -->
+  <nav id="tabbar" class="tabbar" hidden>
+    <div class="wrap flex" style="padding-left:max(4vw,8px);padding-right:max(4vw,8px)">
+      <button class="tab" data-route="home"><i data-lucide="ticket" class="w-5 h-5"></i>스키 데이</button>
+      <button class="tab" data-route="kids"><i data-lucide="users" class="w-5 h-5"></i>아이별</button>
+      <button class="tab" data-route="best"><i data-lucide="star" class="w-5 h-5"></i>베스트</button>
+      <button class="tab" data-route="settings"><i data-lucide="settings" class="w-5 h-5"></i>설정</button>
+    </div>
+  </nav>
+
+  <!-- 크게 보기 -->
+  <div id="viewer" class="viewer" hidden role="dialog" aria-modal="true" aria-label="사진 크게 보기"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
