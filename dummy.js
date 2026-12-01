@@ -32,18 +32,22 @@ window.SkiDummy = (function () {
       { id: 'kid1', name: '첫째', color: '#2f7bff', sortOrder: 1 },
       { id: 'kid2', name: '둘째', color: '#ff8a00', sortOrder: 2 },
       { id: 'kid3', name: '셋째', color: '#ff4f9a', sortOrder: 3 },
+      { id: 'dad', name: '아빠', color: '#0f766e', sortOrder: 4 },
+      { id: 'mom', name: '엄마', color: '#a855f7', sortOrder: 5 },
     ];
     const days = [
-      { id: 'd1', date: '2026-11-27', title: '개장 첫날! 다 같이 초급 코스', status: 'ok' },
-      { id: 'd2', date: '2026-11-28', title: '셋째 처음으로 리프트 탄 날', status: 'ok' },
-      { id: 'd3', date: '2026-11-29', title: '눈 펑펑, 오후엔 썰매', status: 'ok' },
+      { id: 'd1', date: '2026-11-27', title: '개장 첫날! 다 같이 초급 코스', status: 'ok', color: '' },
+      { id: 'd2', date: '2026-11-28', title: '셋째 처음으로 리프트 탄 날', status: 'ok', color: '#0b4fd6' },
+      { id: 'd3', date: '2026-11-29', title: '눈 펑펑, 오후엔 썰매', status: 'ok', color: '#9d5cf0' },
+      { id: 'd4', date: '2026-12-05', title: '아빠랑 중급 코스 도전', status: 'ok', color: '' },
+      { id: 'd5', date: '2027-01-02', title: '새해 첫 스키', status: 'ok', color: '#1f7a4d' },
     ];
     const media = [];
     days.forEach((d, di) => {
       const r = seeded(di * 31 + 7);
       const count = 8 + Math.floor(r() * 6);
       for (let i = 0; i < count; i++) {
-        const kidIds = kids.filter(() => r() > 0.55).map(k => k.id);
+        const kidIds = kids.filter(k => r() > (k.id === 'mom' ? 0.9 : 0.6)).map(k => k.id);
         const main = kids.find(k => k.id === kidIds[0]) || { color: '#555' };
         media.push({
           id: `${d.id}-m${i}`, dayId: d.id, driveFileId: 'sample',
