@@ -1,0 +1,321 @@
+/**
+ * 스키 가족 앨범 — 버튼 동작 (events.js)
+ * - 맨 마지막에 불러온다. 화면 이동, 잠금 화면, 버튼·키보드·손가락 밀기 처리.
+ */
+// 화면 이동: 주소 기록을 한 칸 쌓아서 브라우저·아이패드 '뒤로가기'로 돌아올 수 있게 함
+let viewerInHistory = false;   // 크게 보기를 열 때 '뒤로' 기록을 쌓았는지
+function go(route, extra = {}) {
+  Object.assign(state, extra, { route, editingTitle: false, confirmDayDelete: false });
+  // 스키 데이는 날짜로 주소를 만듦 (예: #date-2026-11-27) → 스키 정복 앱이 이 주소로 바로 연결
+  const day = dayById(state.dayId);
+  const hash = '#' + (route === 'day' && day ? 'date-' + day.date : route);
+  try { if (location.hash !== hash) history.pushState({ inApp: true }, '', hash); } catch (e) { /* 미리보기 환경에서 주소 변경이 막혀도 계속 */ }
+  render();
+  window.scrollTo(0, 0);
+}
+
+// 앱 안의 '목록' 버튼: 앱 안에서 왔으면 진짜 뒤로가기, 바로 들어왔으면 목록으로
+function goBack() {
+  if (history.state && history.state.inApp) history.back();
+  else go('home');
+}
+
+// 크게 보기 열기: '뒤로' 기록을 하나 쌓아서 뒤로가기 = 사진 닫기
+function openViewer(index) {
+  state.viewerIndex = index; state.viewerOpen = true; state.editingCaption = false;
+  try { history.pushState({ inApp: true, viewer: true }, '', location.hash || '#home'); viewerInHistory = true; }
+  catch (e) { viewerInHistory = false; }
+  renderViewer();
+}
+
+// 브라우저 뒤로가기·앞으로가기 (아이패드 화면 왼쪽 끝에서 밀기 포함)
+window.addEventListener('popstate', () => {
+  if (!document.getElementById('viewer').hidden) { closeViewer(); return; }   // 사진 보던 중이면 사진만 닫기
+  if (document.getElementById('app').hidden) return;
+  state.editingTitle = false;
+  routeFromHash();
+  render();
+  window.scrollTo(0, 0);
+});
+
+// 주소(#...)를 읽어 처음 보여줄 화면 정하기
+function routeFromHash() {
+  const h = (location.hash || '').slice(1);
+  if (h.startsWith('date-')) {
+    const day = shownDays().find(d => d.date === h.slice(5));
+    if (day) { state.dayId = day.id; state.route = 'day'; }
+    else { state.route = 'home'; showToast(h.slice(5) + ' 날짜의 사진이 아직 없어요.'); }
+  } else if (['home', 'kids', 'best', 'settings'].includes(h)) state.route = h;
+  else state.route = 'home';
+}
+
+// 앨범 데이터 불러오기 (실패하면 다시 시도 화면)
+async function loadData() {
+  state.loading = true; state.loadError = '';
+  render();
+  try {
+    const data = await store.loadAll();
+    state.kids = data.kids || []; state.days = data.days || []; state.media = data.media || [];
+    if (!kidById(state.kidId) && state.kids[0]) state.kidId = state.kids[0].id;
+  } catch (e) {
+    state.loadError = e.message;
+  } finally {
+    state.loading = false;
+  }
+  routeFromHash();
+  renderHero();
+  render();
+}
+
+async function enterApp(role) {
+  state.role = role;
+  document.getElementById('lockScreen').hidden = true;
+  document.getElementById('app').hidden = false;
+  document.getElementById('tabbar').hidden = false;
+  renderHero();
+  await loadData();
+}
+
+// 잠금 화면 모양: login(입력) / create(처음 관리자 비밀번호 만들기) / code(Gmail 확인 코드)
+function setLockMode(mode, email) {
+  state.lockMode = mode;
+  const create = mode === 'create', code = mode === 'code';
+  const input = document.getElementById('lockInput');
+  document.getElementById('lockDesc').textContent = create
+    ? '처음이에요! 관리자 비밀번호를 만들어 주세요. (' + CONFIG.MIN_PASSWORD + '자 이상, 나만 아는 것으로)'
+    : code ? '내 Gmail(' + (email || '') + ')로 보낸 6자리 확인 코드를 입력해 주세요. 10분 안에 넣어야 해요.'
+    : '비밀번호를 입력해 주세요.';
+  document.getElementById('lockLabel').textContent = create ? '새 관리자 비밀번호' : code ? '확인 코드 6자리' : '비밀번호';
+  // 코드는 숫자 자판 + 아이폰 '메일에서 코드 자동 채우기'
+  input.type = code ? 'text' : 'password';
+  input.inputMode = code ? 'numeric' : '';
+  input.maxLength = code ? 6 : 200;
+  input.autocomplete = create ? 'new-password' : code ? 'one-time-code' : 'current-password';
+  input.value = '';
+  document.getElementById('lockConfirmWrap').hidden = !create;
+  document.getElementById('lockBtn').textContent = create ? '비밀번호 만들고 들어가기' : code ? '확인하고 들어가기' : '들어가기';
+  document.getElementById('lockRestart').hidden = !code;
+  document.getElementById('lockHint').hidden = !CONFIG.USE_DUMMY || code;
+  document.getElementById('lockCodeHint').hidden = !CONFIG.USE_DUMMY || !code;
+  try { input.focus(); } catch (e) { /* 무시 */ }
+}
+
+async function showLock(message) {
+  document.getElementById('app').hidden = true;
+  document.getElementById('tabbar').hidden = true;
+  document.getElementById('viewer').hidden = true;
+  document.getElementById('lockScreen').hidden = false;
+  setLockMode('login');
+  if (message) showToast(message, 'error');
+  try { document.getElementById('lockInput').focus(); } catch (e) { /* 무시 */ }
+  // 아직 관리자 비밀번호가 없으면 '만들기' 화면
+  try { const st = await store.authStatus(); if (!st.hasPassword) setLockMode('create'); }
+  catch (e) { showToast(e.message, 'error'); }
+}
+
+async function start() {
+  // 이 기기에 입장권이 있으면 확인 후 바로 입장
+  if (!getSetting(CONFIG.TOKEN_KEY)) { await showLock(); icons(); return; }
+  try {
+    const r = await store.ping();
+    state.hasFamily = !!r.hasFamily;
+    await enterApp(r.role);
+  } catch (e) {
+    if (!document.getElementById('lockScreen').hidden) return;   // 이미 잠금 화면(입장권 만료)
+    setSetting(CONFIG.TOKEN_KEY, '');
+    await showLock(e.message);
+  }
+  icons();
+}
+
+// 잠금 화면 제출 (비밀번호 입력 / 처음 만들기 / 확인 코드)
+document.getElementById('lockForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const btn = document.getElementById('lockBtn');
+  const pw = document.getElementById('lockInput').value;
+  if (state.lockMode === 'code') {
+    const code = pw.replace(/\D/g, '');
+    if (code.length !== 6) return showToast('메일로 받은 숫자 6자리를 넣어 주세요.', 'error');
+    return withLoading(btn, async () => {
+      const r = await store.verifyCode(state.codeTicket, code);
+      state.codeTicket = '';
+      document.getElementById('lockInput').value = '';
+      try { state.hasFamily = !!(await store.ping()).hasFamily; } catch (err) { /* 무시 */ }
+      setLockMode('login');
+      await enterApp(r.role);
+    });
+  }
+  if (!pw.trim()) return showToast('비밀번호를 입력해 주세요.', 'error');
+  if (state.lockMode === 'create') {
+    if (pw.length < CONFIG.MIN_PASSWORD) return showToast('비밀번호는 ' + CONFIG.MIN_PASSWORD + '자 이상이어야 해요.', 'error');
+    if (pw !== document.getElementById('lockInput2').value) return showToast('두 비밀번호가 달라요. 다시 입력해 주세요.', 'error');
+  }
+  withLoading(btn, async () => {
+    const r = state.lockMode === 'create' ? await store.setupPassword(pw) : await store.login(pw);
+    document.getElementById('lockInput').value = '';
+    document.getElementById('lockInput2').value = '';
+    // 관리자: 비밀번호가 맞으면 Gmail 확인 코드 단계로
+    if (r.needCode) { state.codeTicket = r.ticket; setLockMode('code', r.email); showToast('확인 코드를 메일로 보냈어요.'); return; }
+    if (r.role === 'admin') { try { state.hasFamily = !!(await store.ping()).hasFamily; } catch (err) { /* 무시 */ } }
+    await enterApp(r.role);
+    if (state.lockMode === 'create') showToast('관리자 비밀번호를 만들었어요. 설정에서 가족 비밀번호도 정해 주세요.');
+  });
+});
+
+// 설정: 가족 비밀번호 / 관리자 비밀번호
+document.addEventListener('submit', e => {
+  const kind = e.target.dataset && e.target.dataset.form;
+  if (kind !== 'familyPw' && kind !== 'adminPw') return;
+  e.preventDefault();
+  const input = e.target.querySelector('input');
+  const pw = input.value;
+  if (pw.length < CONFIG.MIN_PASSWORD) return showToast('비밀번호는 ' + CONFIG.MIN_PASSWORD + '자 이상이어야 해요.', 'error');
+  withLoading(e.target.querySelector('button'), async () => {
+    if (kind === 'familyPw') { await store.setFamilyPassword(pw); state.hasFamily = true; showToast('가족 비밀번호를 저장했어요. 가족에게 알려 주세요.'); }
+    else { await store.changePassword(pw); showToast('관리자 비밀번호를 바꿨어요.'); }
+    input.value = '';
+    render();
+  });
+});
+
+// 확인 코드 화면에서 '비밀번호부터 다시'
+document.getElementById('lockRestart').addEventListener('click', () => { state.codeTicket = ''; setLockMode('login'); });
+
+// 설정: 상단 배경 사진 고르기 (어떤 사진 / 효과 / 간격)
+document.addEventListener('change', e => {
+  const sel = e.target.closest && e.target.closest('select[data-pref]');
+  if (!sel) return;
+  const key = sel.dataset.pref;
+  savePrefs({ [key]: key === 'heroInterval' ? Number(sel.value) : sel.value });
+  if (key === 'heroSource' && sel.value === 'pins' && !state.prefs.heroPins.length) showToast('사진을 크게 보고 "배경에 넣기"를 눌러 골라 주세요. 그 전까지는 전체에서 골라요.');
+  renderHero();
+});
+
+// 제목·설명 입력 폼 (엔터로 저장)
+document.addEventListener('submit', e => {
+  if (e.target.id === 'titleForm') {
+    e.preventDefault();
+    const d = dayById(state.dayId);
+    const v = document.getElementById('titleInput').value.trim();
+    if (!v) return showToast('제목을 한 글자 이상 적어 주세요.', 'error');
+    state.editingTitle = false;
+    if (v === (d.title || '')) return render();
+    updateDay(d, { title: v }, '제목을 바꿨어요.');
+  }
+  if (e.target.id === 'captionForm') {
+    e.preventDefault();
+    const m = state.viewerList[state.viewerIndex];
+    const v = document.getElementById('captionInput').value.trim();   // 빈 값 = 설명 지우기
+    state.editingCaption = false;
+    if (v === (m.caption || '')) return renderViewer();
+    updateMedia(m, { caption: v }, v ? '설명을 저장했어요.' : '설명을 지웠어요.');
+  }
+});
+
+// 화면 전체의 버튼 클릭을 한 곳에서 처리
+document.addEventListener('click', e => {
+  const routeBtn = e.target.closest('[data-route]');
+  if (routeBtn) return go(routeBtn.dataset.route);
+  const btn = e.target.closest('[data-action]');
+  if (!btn || btn.disabled) return;
+  const { action, id, index } = btn.dataset;
+  const cur = state.viewerList[state.viewerIndex];
+  const n = state.viewerList.length;
+  switch (action) {
+    case 'day': return go('day', { dayId: id, dayFilter: 'all' });
+    case 'kid': state.kidId = id; return render();
+    case 'dayFilter': state.dayFilter = id; return render();
+    case 'retry': return loadData();
+    case 'open': return openViewer(Number(index));
+    case 'close': return requestCloseViewer();
+    case 'back': return goBack();
+    case 'prev': state.editingCaption = false; state.confirmDelete = false; state.viewerIndex = (state.viewerIndex - 1 + n) % n; return renderViewer();
+    case 'next': state.editingCaption = false; state.confirmDelete = false; state.viewerIndex = (state.viewerIndex + 1) % n; return renderViewer();
+    case 'toggleKid': {
+      const kidIds = cur.kidIds.includes(id) ? cur.kidIds.filter(k => k !== id) : [...cur.kidIds, id];
+      return updateMedia(cur, { kidIds });
+    }
+    case 'toggleBest': return updateMedia(cur, { isBest: !cur.isBest }, cur.isBest ? '베스트에서 뺐어요.' : '베스트에 넣었어요.');
+    case 'setCover': return updateDay(dayById(cur.dayId), { coverMediaId: cur.id }, '대표 사진으로 정했어요.');
+    case 'askDelete': state.confirmDelete = true; return renderViewer();
+    case 'cancelDelete': state.confirmDelete = false; return renderViewer();
+    case 'deleteMedia': return withLoading(btn, () => removeMedia(cur, id));
+    case 'askDayDelete': state.confirmDayDelete = true; return render();
+    case 'cancelDayDelete': state.confirmDayDelete = false; return render();
+    case 'hideDay': return withLoading(btn, () => hideDay(dayById(state.dayId)));
+    case 'restore': return withLoading(btn, () => restoreItem(btn.dataset.kind, id));
+    case 'editCaption': state.editingCaption = true; return renderViewer();
+    case 'cancelCaption': state.editingCaption = false; return renderViewer();
+    case 'editTitle': state.editingTitle = true; return render();
+    case 'cancelTitle': state.editingTitle = false; return render();
+    case 'playVideo':
+      e.preventDefault();
+      // 3단계: 진짜 파일이면 드라이브 재생 화면을 새 탭으로
+      if (!CONFIG.USE_DUMMY && cur.driveFileId) return window.open('https://drive.google.com/file/d/' + encodeURIComponent(cur.driveFileId) + '/view', '_blank', 'noopener');
+      return showToast('실제 앱에서는 구글 드라이브 재생 화면이 새 탭으로 열려요.');
+    case 'sync':
+      return withLoading(btn, async () => {
+        const r = await store.sync();
+        showToast(r.added ? `새 사진·영상 ${r.added}개를 불러왔어요.` : '새로 올라온 사진이 없어요.');
+        if (r.nextCursor !== null && r.nextCursor !== undefined) showToast('사진이 많아 일부만 불러왔어요. 한 번 더 눌러 주세요.');
+        if (r.wrongNames && r.wrongNames.length) showToast('날짜 모양이 아닌 폴더는 건너뛰었어요: ' + r.wrongNames.slice(0, 3).join(', ') + ' (예: 2026-12-05)', 'error');
+        await loadData();
+      });
+    // 보기 설정 (이 기기에 저장)
+    case 'groupBy': savePrefs({ groupBy: id }); return render();
+    case 'size': savePrefs({ size: id }); return render();
+    case 'info': savePrefs({ info: id }); return render();
+    case 'setTheme': savePrefs({ theme: id }); applyTheme(); render(); return showToast('테마를 바꿨어요.');
+    case 'toggleVideoInline': savePrefs({ videoInline: btn.checked }); return showToast(btn.checked ? '영상을 앨범 안에서 재생해요.' : '영상은 멈춘 그림으로 보여요.');
+    case 'dayColor': {
+      const d = dayById(state.dayId);
+      if (!d || (d.color || '') === id) return;
+      return updateDay(d, { color: id }, id ? '폴더 색을 바꿨어요.' : '기본색으로 되돌렸어요.');
+    }
+    case 'pinHero': {
+      const pins = state.prefs.heroPins.includes(cur.id) ? state.prefs.heroPins.filter(x => x !== cur.id) : [...state.prefs.heroPins, cur.id];
+      savePrefs({ heroPins: pins });
+      showToast(pins.includes(cur.id) ? '배경 사진에 넣었어요. (설정 → 어떤 사진: 내가 고른 사진)' : '배경 사진에서 뺐어요.');
+      renderHero();
+      return renderViewer();
+    }
+    case 'askLogoutAll': state.confirmLogoutAll = true; return render();
+    case 'cancelLogoutAll': state.confirmLogoutAll = false; return render();
+    case 'logoutAll':
+      return withLoading(btn, async () => {
+        await store.logoutAll();
+        state.confirmLogoutAll = false;
+        showToast('다른 모든 기기를 로그아웃했어요. 가족 기기도 비밀번호를 다시 넣어야 해요.');
+        render();
+      });
+    case 'toggleFail': state.simulateFail = btn.checked; return showToast(btn.checked ? '오류 시험 모드 켜짐' : '오류 시험 모드 꺼짐');
+    case 'logout':
+      return withLoading(btn, async () => {
+        await store.logout();
+        try { history.replaceState(null, '', location.pathname); } catch (err) { /* 무시 */ }
+        location.reload();
+      });
+  }
+});
+
+// 키보드: 크게 보기에서 ← → Esc (입력 중에는 무시)
+document.addEventListener('keydown', e => {
+  if (document.getElementById('viewer').hidden) return;
+  if (e.target.tagName === 'INPUT') { if (e.key === 'Escape') { state.editingCaption = false; renderViewer(); } return; }
+  if (e.key === 'ArrowLeft') document.querySelector('[data-action=prev]')?.click();
+  if (e.key === 'ArrowRight') document.querySelector('[data-action=next]')?.click();
+  if (e.key === 'Escape') requestCloseViewer();
+});
+
+// 손가락으로 옆으로 밀어 넘기기 (아이패드·아이폰)
+let touchX = null;
+document.getElementById('viewer').addEventListener('touchstart', e => { touchX = e.touches[0].clientX; }, { passive: true });
+document.getElementById('viewer').addEventListener('touchend', e => {
+  if (touchX === null || state.editingCaption) return;
+  const dx = e.changedTouches[0].clientX - touchX;
+  touchX = null;
+  if (Math.abs(dx) < 50) return;
+  document.querySelector(dx > 0 ? '[data-action=prev]' : '[data-action=next]')?.click();
+});
+
+start();
