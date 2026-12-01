@@ -1,5 +1,5 @@
 /**
- * 스키 가족 앨범 (app.js) — 2단계: 프론트 로직 (아직 가짜 데이터) + 뒤로가기 수정
+ * 스키 가족 앨범 (app.js) — 2단계: 프론트 로직 (아직 가짜 데이터) + 뒤로가기 + 삭제·되살리기
  * - 실제 사진·아이 정보는 여기 없음. 그림은 코드가 그린 가짜 썸네일.
  * - 섹션 구조: CONFIG / STATE / DUMMY / API / STORE / RENDER / EVENTS
  * - 서버 통신은 api() 함수 하나로만 한다. 화면은 store(데이터 창구)만 부른다.
@@ -34,6 +34,8 @@ const state = {
   pending: new Set(),  // 저장 중인 항목 id (중복 클릭 방지)
   viewerList: [],      // 크게 보기에서 넘길 목록
   viewerIndex: 0,
+  confirmDelete: false,    // 크게 보기에서 '삭제' 확인 창 열림
+  confirmDayDelete: false, // 스키 데이 '지우기' 확인 창 열림
   simulateFail: false, // 가짜 모드 전용: 저장 실패 시험
 };
 
@@ -72,9 +74,9 @@ function buildDummy() {
     { id: 'kid3', name: '셋째', color: '#ff4f9a', sortOrder: 3 },
   ];
   const days = [
-    { id: 'd1', date: '2026-11-27', title: '개장 첫날! 다 같이 초급 코스' },
-    { id: 'd2', date: '2026-11-28', title: '셋째 처음으로 리프트 탄 날' },
-    { id: 'd3', date: '2026-11-29', title: '눈 펑펑, 오후엔 썰매' },
+    { id: 'd1', date: '2026-11-27', title: '개장 첫날! 다 같이 초급 코스', status: 'ok' },
+    { id: 'd2', date: '2026-11-28', title: '셋째 처음으로 리프트 탄 날', status: 'ok' },
+    { id: 'd3', date: '2026-11-29', title: '눈 펑펑, 오후엔 썰매', status: 'ok' },
   ];
   const media = [];
   days.forEach((d, di) => {
@@ -154,6 +156,11 @@ const store = {
     if (CONFIG.USE_DUMMY) return fakeServer({ id });
     return api('updateMedia', Object.assign({ id }, patch));
   },
+  // 사진을 드라이브 휴지통으로 보내기 (드라이브에서 30일 안에 되살릴 수 있음)
+  async trashMedia(id) {
+    if (CONFIG.USE_DUMMY) return fakeServer({ id });
+    return api('deleteMedia', { id });
+  },
   // 드라이브 새 사진 불러오기 (많으면 여러 번 이어서)
   async sync() {
     if (CONFIG.USE_DUMMY) return fakeServer({ added: 0, skipped: 0, nextCursor: null }, 900);
@@ -198,7 +205,11 @@ function fmtDate(iso) {
 const kidById = id => state.kids.find(k => k.id === id);
 const dayById = id => state.days.find(d => d.id === id);
 const mediaById = id => state.media.find(m => m.id === id);
-const mediaOfDay = id => state.media.filter(m => m.dayId === id);
+// 숨김(hidden)·휴지통(trashed) 사진과 숨긴 스키 데이는 화면에서 뺌
+const isShown = m => m.status !== 'hidden' && m.status !== 'trashed' && (dayById(m.dayId) || {}).status !== 'hidden';
+const shownMedia = () => state.media.filter(isShown);
+const shownDays = () => state.days.filter(d => d.status !== 'hidden');
+const mediaOfDay = id => state.media.filter(m => m.dayId === id && isShown(m));
 const isAdmin = () => state.role === 'admin';
 // 스키 데이 대표 사진 (지정 없으면 첫 사진)
 const coverOf = d => mediaById(d.coverMediaId) || mediaOfDay(d.id)[0];
@@ -240,6 +251,39 @@ async function updateDay(d, patch, okMsg) {
   }
 }
 
+/** ===== 삭제·되살리기 (서버가 성공한 뒤에 화면을 바꿈) ===== */
+// mode: 'hide' = 앨범에서만 빼기(드라이브 파일 그대로) / 'trash' = 드라이브 휴지통으로
+async function removeMedia(m, mode) {
+  if (mode === 'trash') await store.trashMedia(m.id);
+  else await store.saveMedia(m.id, { status: 'hidden' });
+  m.status = mode === 'trash' ? 'trashed' : 'hidden';
+  const day = dayById(m.dayId);
+  if (day && day.coverMediaId === m.id) day.coverMediaId = '';   // 대표 사진이었으면 해제
+  state.confirmDelete = false;
+  state.viewerList = state.viewerList.filter(x => x.id !== m.id);
+  if (state.viewerIndex >= state.viewerList.length) state.viewerIndex = state.viewerList.length - 1;
+  showToast(mode === 'trash' ? '드라이브 휴지통으로 보냈어요.' : '앨범에서 뺐어요. 설정에서 되살릴 수 있어요.');
+  renderHero();
+  if (state.viewerList.length) renderViewer(); else requestCloseViewer();
+}
+
+async function hideDay(d) {
+  await store.saveDay(d.id, { status: 'hidden' });
+  d.status = 'hidden';
+  state.confirmDayDelete = false;
+  showToast('이 스키 데이를 앨범에서 뺐어요. 설정에서 되살릴 수 있어요.');
+  renderHero();
+  goBack();
+}
+
+async function restoreItem(kind, id) {
+  if (kind === 'day') { await store.saveDay(id, { status: 'ok' }); dayById(id).status = 'ok'; }
+  else { await store.saveMedia(id, { status: 'ok' }); mediaById(id).status = 'ok'; }
+  showToast('되살렸어요.');
+  renderHero();
+  render();
+}
+
 /** ===== RENDER: 화면 그리기 ===== */
 function kidChips(ids) {
   return ids.map(id => { const k = kidById(id); return k ? `<span class="chip" style="background:${escapeHtml(k.color)}">${escapeHtml(k.name)}</span>` : ''; }).join(' ');
@@ -258,11 +302,12 @@ function mediaGrid(list, emptyText = '아직 사진이 없어요.') {
 }
 
 function renderHero() {
-  const picks = state.media.filter(m => m.isBest).concat(state.media).slice(0, 8);
+  const all = shownMedia();
+  const picks = all.filter(m => m.isBest).concat(all).slice(0, 8);
   document.getElementById('hero').innerHTML = picks.map(m => `<img src="${escapeHtml(m.thumb || '')}" alt="">`).join('');
-  const photos = state.media.filter(m => m.type === 'photo').length;
-  const videos = state.media.length - photos;
-  document.getElementById('seasonSummary').textContent = `스키 데이 ${state.days.length}일 · 사진 ${photos}장 · 영상 ${videos}개`;
+  const photos = all.filter(m => m.type === 'photo').length;
+  const videos = all.length - photos;
+  document.getElementById('seasonSummary').textContent = `스키 데이 ${shownDays().length}일 · 사진 ${photos}장 · 영상 ${videos}개`;
   const chip = document.getElementById('roleChip');
   chip.textContent = isAdmin() ? '관리자' : '가족 보기';
   chip.style.background = isAdmin() ? 'var(--slope)' : '#6b7a90';
@@ -284,7 +329,7 @@ function renderError() {
 
 // 스키 데이 목록 (리프트권 카드)
 function renderHome() {
-  const days = [...state.days].sort((a, b) => b.date.localeCompare(a.date));
+  const days = shownDays().sort((a, b) => b.date.localeCompare(a.date));
   if (!days.length) return `<div class="card p-8 text-center"><p class="display text-2xl mb-2">첫 스키 데이를 기다리는 중</p><p class="sub">드라이브 앱으로 "스키앨범/날짜" 폴더에 사진을 올린 뒤 "새 사진 불러오기"를 눌러 주세요.</p></div>`;
   return `<h2 class="display text-2xl mb-3">스키 데이</h2>
   <div class="grid gap-3" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
@@ -309,7 +354,7 @@ function renderHome() {
 // 스키 데이 상세
 function renderDay() {
   const d = dayById(state.dayId);
-  if (!d) return `<div class="card p-6">스키 데이를 찾을 수 없어요. <button class="btn btn-ghost mt-3" data-route="home">목록으로</button></div>`;
+  if (!d || d.status === 'hidden') return `<div class="card p-6">스키 데이를 찾을 수 없어요. <button class="btn btn-ghost mt-3" data-route="home">목록으로</button></div>`;
   const f = fmtDate(d.date);
   const all = mediaOfDay(d.id);
   state.viewerList = state.dayFilter === 'all' ? all : all.filter(m => m.type === state.dayFilter);
@@ -335,27 +380,49 @@ function renderDay() {
   </div>
   <div class="flex flex-wrap gap-2 mb-3" role="tablist">${filters.map(([key, label, n]) => `
     <button class="btn ${state.dayFilter === key ? 'btn-main' : 'btn-ghost'}" role="tab" aria-selected="${state.dayFilter === key}" data-action="dayFilter" data-id="${key}">${label} <span class="opacity-80 text-sm">${n}</span></button>`).join('')}</div>
-  ${mediaGrid(state.viewerList, state.dayFilter === 'video' ? '이날은 영상이 없어요.' : '아직 사진이 없어요.')}`;
+  ${mediaGrid(state.viewerList, state.dayFilter === 'video' ? '이날은 영상이 없어요.' : '아직 사진이 없어요.')}
+  ${isAdmin() ? (state.confirmDayDelete
+    ? `<div class="card p-4 mt-6" style="border-color:#e11d48">
+        <p class="font-bold mb-1">이 스키 데이를 앨범에서 뺄까요?</p>
+        <p class="sub text-sm mb-3">드라이브의 날짜 폴더와 사진은 그대로 남아요. 설정에서 언제든 되살릴 수 있어요.</p>
+        <div class="flex flex-wrap gap-2"><button class="btn" style="background:#e11d48;color:#fff" data-action="hideDay">앨범에서 빼기</button>
+        <button class="btn btn-ghost" data-action="cancelDayDelete">취소</button></div></div>`
+    : `<div class="mt-6 text-right"><button class="btn btn-ghost" style="color:#e11d48" data-action="askDayDelete"><i data-lucide="trash-2" class="w-4 h-4"></i>이 스키 데이 지우기</button></div>`) : ''}`;
 }
 
 // 아이별 앨범
 function renderKids() {
   if (!state.kids.length) return `<div class="card p-8 text-center sub">아이 목록이 비어 있어요.</div>`;
   const kid = kidById(state.kidId) || state.kids[0];
-  state.viewerList = state.media.filter(m => m.kidIds.includes(kid.id));
+  state.viewerList = shownMedia().filter(m => m.kidIds.includes(kid.id));
   return `<h2 class="display text-2xl mb-3">아이별 앨범</h2>
   <div class="flex flex-wrap gap-2 mb-4" role="tablist">${state.kids.map(k => `
     <button class="btn" role="tab" aria-selected="${k.id === kid.id}" data-action="kid" data-id="${escapeHtml(k.id)}"
       style="${k.id === kid.id ? `background:${escapeHtml(k.color)};color:#fff` : `border:2px solid ${escapeHtml(k.color)};color:${escapeHtml(k.color)}`}">
-      ${escapeHtml(k.name)} <span class="opacity-80 text-sm">${state.media.filter(m => m.kidIds.includes(k.id)).length}</span></button>`).join('')}</div>
+      ${escapeHtml(k.name)} <span class="opacity-80 text-sm">${shownMedia().filter(m => m.kidIds.includes(k.id)).length}</span></button>`).join('')}</div>
   ${mediaGrid(state.viewerList, '아직 이 아이가 태그된 사진이 없어요. 사진을 크게 보고 이름을 눌러 태그해 주세요.')}`;
 }
 
 // 베스트 컷
 function renderBest() {
-  state.viewerList = state.media.filter(m => m.isBest);
+  state.viewerList = shownMedia().filter(m => m.isBest);
   return `<h2 class="display text-2xl mb-1">베스트 컷</h2><p class="sub mb-4">별표 누른 사진·영상만 모았어요.</p>
   ${mediaGrid(state.viewerList, '아직 베스트가 없어요. 사진을 크게 보고 "베스트로"를 눌러 주세요.')}`;
+}
+
+// 설정: 앨범에서 뺀 것 되살리기
+function renderHiddenList() {
+  const days = state.days.filter(d => d.status === 'hidden');
+  const media = state.media.filter(m => m.status === 'hidden');
+  const trashed = state.media.filter(m => m.status === 'trashed').length;
+  return `<div><p class="font-bold text-sm mb-2">앨범에서 뺀 것</p>
+    ${!days.length && !media.length ? '<p class="sub text-sm">없어요.</p>' : ''}
+    ${days.map(d => `<div class="flex items-center justify-between gap-2 py-1"><span>📅 ${escapeHtml(d.date)} ${escapeHtml(d.title || '')}</span>
+      <button class="btn btn-ghost" data-action="restore" data-kind="day" data-id="${escapeHtml(d.id)}">되살리기</button></div>`).join('')}
+    ${media.length ? `<div class="grid-media mt-2">${media.map(m => `<div class="tile" style="cursor:default"><img src="${escapeHtml(m.thumb || '')}" alt="">
+      <button class="btn" style="position:absolute;left:4px;right:4px;bottom:4px;min-height:36px;background:rgba(0,0,0,.65);color:#fff;font-size:13px" data-action="restore" data-kind="media" data-id="${escapeHtml(m.id)}">되살리기</button></div>`).join('')}</div>` : ''}
+    ${trashed ? `<p class="sub text-sm mt-2">드라이브 휴지통으로 보낸 것 ${trashed}개는 구글 드라이브 → 휴지통에서 30일 안에 복원할 수 있어요.</p>` : ''}
+  </div>`;
 }
 
 // 설정
@@ -369,6 +436,7 @@ function renderSettings() {
       <button class="btn btn-main" data-action="saveSettings">저장</button>
       <button class="btn btn-ghost" data-action="logout"><i data-lucide="log-out" class="w-4 h-4"></i>잠그기</button>
     </div>
+    ${isAdmin() ? renderHiddenList() : ''}
     ${CONFIG.USE_DUMMY ? `<label class="flex items-center gap-2 text-sm" style="min-height:44px">
       <input id="failToggle" type="checkbox" data-action="toggleFail" ${state.simulateFail ? 'checked' : ''} style="width:20px;height:20px">
       오류 시험 모드 (가짜 모드 전용: 저장이 일부러 실패해요)</label>` : ''}
@@ -433,7 +501,16 @@ function renderViewer() {
         <i data-lucide="star" class="w-4 h-4"></i>${m.isBest ? '베스트' : '베스트로'}</button>
       ${isAdmin() && m.type === 'photo' ? `<button class="btn" ${lock || (isCover ? 'disabled' : '')} data-action="setCover" style="border:2px solid #fff;color:#fff">
         <i data-lucide="image" class="w-4 h-4"></i>${isCover ? '대표 사진' : '대표 사진으로'}</button>` : ''}
-    </div>`;
+      ${isAdmin() ? `<button class="btn" ${lock} data-action="askDelete" style="border:2px solid #fb7185;color:#fecdd3"><i data-lucide="trash-2" class="w-4 h-4"></i>삭제</button>` : ''}
+    </div>
+    ${state.confirmDelete && isAdmin() ? `<div class="p-4 mx-3 mb-3 rounded-2xl" style="background:#1f2937;color:#fff">
+      <p class="font-bold mb-1">이 ${m.type === 'video' ? '영상' : '사진'}을 어떻게 지울까요?</p>
+      <p class="text-sm mb-3" style="color:#cbd5e1">앨범에서만 빼면 드라이브 원본은 남아요. 휴지통으로 보내면 드라이브에서도 지워지고, 30일 안에는 드라이브 휴지통에서 되살릴 수 있어요.</p>
+      <div class="flex flex-wrap gap-2">
+        <button class="btn btn-main" data-action="deleteMedia" data-id="hide">앨범에서만 빼기</button>
+        <button class="btn" style="background:#e11d48;color:#fff" data-action="deleteMedia" data-id="trash">드라이브 휴지통으로</button>
+        <button class="btn" style="color:#fff;border:1px solid #64748b" data-action="cancelDelete">취소</button>
+      </div></div>` : ''}`;
   box.hidden = false;
   icons();
   const ci = document.getElementById('captionInput');
@@ -449,6 +526,7 @@ function requestCloseViewer() {
 function closeViewer() {
   viewerInHistory = false;
   state.viewerOpen = false;
+  state.confirmDelete = false;
   state.editingCaption = false;
   document.getElementById('viewer').hidden = true;
   render();
@@ -458,7 +536,7 @@ function closeViewer() {
 // 화면 이동: 주소 기록을 한 칸 쌓아서 브라우저·아이패드 '뒤로가기'로 돌아올 수 있게 함
 let viewerInHistory = false;   // 크게 보기를 열 때 '뒤로' 기록을 쌓았는지
 function go(route, extra = {}) {
-  Object.assign(state, extra, { route, editingTitle: false });
+  Object.assign(state, extra, { route, editingTitle: false, confirmDayDelete: false });
   // 스키 데이는 날짜로 주소를 만듦 (예: #date-2026-11-27) → 스키 정복 앱이 이 주소로 바로 연결
   const day = dayById(state.dayId);
   const hash = '#' + (route === 'day' && day ? 'date-' + day.date : route);
@@ -495,7 +573,7 @@ window.addEventListener('popstate', () => {
 function routeFromHash() {
   const h = (location.hash || '').slice(1);
   if (h.startsWith('date-')) {
-    const day = state.days.find(d => d.date === h.slice(5));
+    const day = shownDays().find(d => d.date === h.slice(5));
     if (day) { state.dayId = day.id; state.route = 'day'; }
     else { state.route = 'home'; showToast(h.slice(5) + ' 날짜의 사진이 아직 없어요.'); }
   } else if (['home', 'kids', 'best', 'settings'].includes(h)) state.route = h;
@@ -607,14 +685,21 @@ document.addEventListener('click', e => {
     case 'open': return openViewer(Number(index));
     case 'close': return requestCloseViewer();
     case 'back': return goBack();
-    case 'prev': state.editingCaption = false; state.viewerIndex = (state.viewerIndex - 1 + n) % n; return renderViewer();
-    case 'next': state.editingCaption = false; state.viewerIndex = (state.viewerIndex + 1) % n; return renderViewer();
+    case 'prev': state.editingCaption = false; state.confirmDelete = false; state.viewerIndex = (state.viewerIndex - 1 + n) % n; return renderViewer();
+    case 'next': state.editingCaption = false; state.confirmDelete = false; state.viewerIndex = (state.viewerIndex + 1) % n; return renderViewer();
     case 'toggleKid': {
       const kidIds = cur.kidIds.includes(id) ? cur.kidIds.filter(k => k !== id) : [...cur.kidIds, id];
       return updateMedia(cur, { kidIds });
     }
     case 'toggleBest': return updateMedia(cur, { isBest: !cur.isBest }, cur.isBest ? '베스트에서 뺐어요.' : '베스트에 넣었어요.');
     case 'setCover': return updateDay(dayById(cur.dayId), { coverMediaId: cur.id }, '대표 사진으로 정했어요.');
+    case 'askDelete': state.confirmDelete = true; return renderViewer();
+    case 'cancelDelete': state.confirmDelete = false; return renderViewer();
+    case 'deleteMedia': return withLoading(btn, () => removeMedia(cur, id));
+    case 'askDayDelete': state.confirmDayDelete = true; return render();
+    case 'cancelDayDelete': state.confirmDayDelete = false; return render();
+    case 'hideDay': return withLoading(btn, () => hideDay(dayById(state.dayId)));
+    case 'restore': return withLoading(btn, () => restoreItem(btn.dataset.kind, id));
     case 'editCaption': state.editingCaption = true; return renderViewer();
     case 'cancelCaption': state.editingCaption = false; return renderViewer();
     case 'editTitle': state.editingTitle = true; return render();
