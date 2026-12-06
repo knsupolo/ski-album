@@ -26,7 +26,7 @@ function mediaTile(m, index) {
   const detail = state.prefs.info === 'detail';
   const day = dayById(m.dayId);
   const tile = `<button class="tile" data-action="open" data-index="${index}" aria-label="${m.type === 'video' ? '영상' : '사진'} ${escapeHtml(m.fileName)}">
-      <img src="${escapeHtml(thumbOf(m))}" data-tid="${escapeHtml(m.id)}" alt="" loading="lazy">
+      <img src="${escapeHtml(thumbOf(m))}" data-tid="${escapeHtml(tidOf(m))}" alt="" loading="lazy">
       ${m.type === 'video' ? `<span class="badge play"><i data-lucide="play" class="w-5 h-5"></i></span>` : ''}
       ${m.isBest ? `<span class="badge star"><i data-lucide="star" class="w-4 h-4"></i></span>` : ''}
       ${m.status === 'missing' ? `<span class="badge" style="left:6px;bottom:6px;padding:2px 8px;font-size:12px">드라이브에 없음</span>` : ''}
@@ -188,17 +188,72 @@ function renderHome() {
     const f = fmtDate(d.date);
     const kidSet = [...new Set(list.flatMap(m => m.kidIds))];
     const videos = list.filter(m => m.type === 'video').length;
-    const cover = coverOf(d);
-    const thumbs = cover ? [cover, ...list.filter(m => m.id !== cover.id)].slice(0, nThumb) : [];
-    return `<button class="card ticket" data-action="day" data-id="${escapeHtml(d.id)}">
-      <div class="stub" style="background:${escapeHtml(d.color || 'var(--ticket)')}"><span class="text-xs font-bold opacity-90">#${days.length - idx}</span><span class="display stub-date">${f.md}</span><span class="font-bold">${f.wd}요일</span></div>
+    const thumbs = cardThumbs(d, list, nThumb);
+    const editing = state.colorEdit && state.colorEdit.id === d.id;
+    const shownColor = editing ? state.colorEdit.color : d.color;
+    return `<div class="ticket-wrap" data-day="${escapeHtml(d.id)}"><button class="card ticket" data-action="day" data-id="${escapeHtml(d.id)}">
+      <div class="stub" style="background:${escapeHtml(shownColor || 'var(--ticket)')}"><span class="text-xs font-bold opacity-90">#${days.length - idx}</span><span class="display stub-date">${f.md}</span><span class="font-bold">${f.wd}요일</span></div>
       <div class="p-3 pl-5">
-        <p class="font-extrabold mb-2 truncate">${escapeHtml(d.title || '제목 없음')}</p>
-        <div class="thumbs mb-2" style="grid-template-columns:repeat(${nThumb},minmax(0,1fr))">${thumbs.map(m => `<img src="${escapeHtml(thumbOf(m))}" data-tid="${escapeHtml(m.id)}" alt="">`).join('')}</div>
+        <p class="font-extrabold mb-2 truncate" style="${isAdmin() ? 'padding-right:40px' : ''}">${escapeHtml(d.title || '제목 없음')}</p>
+        <div class="thumbs mb-2" style="grid-template-columns:repeat(${nThumb},minmax(0,1fr))">${thumbs.map((m, i) => `<img src="${escapeHtml(thumbOf(m))}" data-tid="${escapeHtml(tidOf(m))}" data-mid="${escapeHtml(m.id)}" data-slot="${i}" alt="">`).join('')}</div>
         ${simple ? `<span class="sub text-sm">사진 ${list.length - videos} · 영상 ${videos}</span>`
           : `<div class="flex flex-wrap items-center gap-2 text-sm"><span class="sub">사진 ${list.length - videos} · 영상 ${videos}</span>${kidChips(kidSet)}</div>`}
-      </div></button>`;
+      </div></button>
+      ${isAdmin() && !editing ? `<button class="color-btn" data-action="editColor" data-id="${escapeHtml(d.id)}" aria-label="폴더 색 바꾸기" title="폴더 색 바꾸기"><i data-lucide="palette" class="w-4 h-4"></i></button>` : ''}
+      ${editing ? colorPanel(d) : ''}</div>`;
   }).join('')}</div>`;
+}
+
+/** ===== 날짜 카드 사진: 들어올 때마다 / 시간 지나면 무작위로 바뀜 ===== */
+let cardTimer = null;
+// 카드에 보일 사진 고르기: 대표 사진을 정했으면 첫 칸 고정, 나머지는 무작위
+function cardThumbs(d, list, n) {
+  if (!list.length) return [];
+  const pinned = d.coverMediaId && mediaById(d.coverMediaId) && list.find(m => m.id === d.coverMediaId);
+  if (state.prefs.cardShuffle === 'off') {
+    const cover = coverOf(d);
+    return cover ? [cover, ...list.filter(m => m.id !== cover.id)].slice(0, n) : list.slice(0, n);
+  }
+  const rest = shuffle(list.filter(m => !pinned || m.id !== pinned.id));
+  return (pinned ? [pinned, ...rest] : rest).slice(0, n);
+}
+// 몇 초마다 화면에 보이는 카드 하나의 사진 한 칸을 같은 날 다른 사진으로
+function startCardTimer() {
+  clearInterval(cardTimer);
+  const sec = Number(state.prefs.cardShuffle);
+  if (!sec || !document.querySelector('#view .ticket')) return;
+  cardTimer = setInterval(() => {
+    if (document.hidden || !document.getElementById('viewer').hidden) return;
+    const cards = [...document.querySelectorAll('#view .ticket')].filter(c => { const r = c.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
+    if (!cards.length) return;
+    const card = cards[Math.floor(Math.random() * cards.length)];
+    const d = dayById(card.dataset.id); if (!d) return;
+    const imgs = [...card.querySelectorAll('.thumbs img')].filter(img => !(d.coverMediaId && img.dataset.mid === d.coverMediaId));
+    if (!imgs.length) return;
+    const showing = new Set([...card.querySelectorAll('.thumbs img')].map(img => img.dataset.mid));
+    const next = shuffle(mediaOfDay(d.id)).find(m => !showing.has(m.id));
+    if (!next) return;   // 사진이 칸 수보다 적으면 바꿀 게 없음
+    const img = imgs[Math.floor(Math.random() * imgs.length)];
+    img.classList.add('fading');
+    setTimeout(() => {
+      img.dataset.mid = next.id; img.dataset.tid = tidOf(next); img.src = thumbOf(next);
+      img.classList.remove('fading');
+      loadVisibleThumbs();
+    }, 400);
+  }, sec * 1000);
+}
+
+// 폴더 색 고르기 판: 색을 누르면 바로 위 카드에 미리 보이고, '저장'을 눌러야 저장됨
+function colorPanel(d) {
+  const cur = state.colorEdit.color || '';
+  const busy = state.pending.has(d.id) ? 'disabled' : '';
+  return `<div class="color-panel card p-3">
+    <p class="text-sm font-bold mb-2">폴더 색 <span class="sub font-normal">눌러서 미리 보고, 마음에 들면 저장</span></p>
+    <div class="flex flex-wrap gap-2 mb-3">
+      <button class="swatch swatch-default" data-action="draftColor" data-id="" aria-pressed="${cur === ''}" aria-label="기본색" title="기본색 (테마 색)"></button>
+      ${DAY_COLORS.map(c => `<button class="swatch" data-action="draftColor" data-id="${c}" aria-pressed="${cur === c}" aria-label="색 ${c}" style="background:${c}"></button>`).join('')}
+    </div>
+    <div class="flex gap-2"><button class="btn btn-main" data-action="saveColor" ${busy}>저장</button><button class="btn btn-ghost" data-action="cancelColor">취소</button></div></div>`;
 }
 
 // 스키 데이 상세
@@ -218,16 +273,12 @@ function renderDay() {
       </form>`
     : `<h2 class="display text-3xl">${escapeHtml(d.title || '제목 없음')}</h2>`;
   const filters = [['all', '전체', all.length], ['photo', '사진', all.filter(m => m.type === 'photo').length], ['video', '영상', all.filter(m => m.type === 'video').length]];
-  const curColor = d.color || '';
   return `<button class="btn btn-ghost mb-3" data-action="back"><i data-lucide="chevron-left" class="w-4 h-4"></i>목록</button>
   <p class="font-bold" style="color:${escapeHtml(d.color || 'var(--ticket)')}">${escapeHtml(d.date.replace(/-/g, '.'))} ${f.wd}요일</p>
   <div class="flex flex-wrap items-end justify-between gap-3 mb-3">
     ${titleBlock}
     ${isAdmin() && !state.editingTitle ? `<button class="btn btn-ghost" data-action="editTitle"><i data-lucide="pencil" class="w-4 h-4"></i>제목 바꾸기</button>` : ''}
   </div>
-  ${isAdmin() ? `<div class="flex flex-wrap items-center gap-2 mb-3"><span class="text-sm font-bold">폴더 색</span>
-    ${DAY_COLORS.map(c => `<button class="swatch" data-action="dayColor" data-id="${c}" aria-label="색 ${c}" aria-pressed="${curColor === c}" style="background:${c}" ${busy ? 'disabled' : ''}></button>`).join('')}
-    <button class="btn btn-ghost" style="min-height:36px" data-action="dayColor" data-id="" ${busy ? 'disabled' : ''}>기본색</button></div>` : ''}
   <div class="card p-3 mb-4 flex flex-wrap items-center justify-between gap-2">
     <p class="sub text-sm">날씨·슬로프·가족 일기는 스키 정복 앱에 적어요.</p>
     ${CONFIG.SEASON_APP_URL ? `<a class="btn btn-ghost" href="${escapeHtml(CONFIG.SEASON_APP_URL)}" target="_blank" rel="noopener"><i data-lucide="book-open" class="w-4 h-4"></i>이날 스키 일기 보기</a>` : ''}
@@ -276,7 +327,7 @@ function renderHiddenList() {
     ${!days.length && !media.length ? '<p class="sub text-sm">없어요.</p>' : ''}
     ${days.map(d => `<div class="flex items-center justify-between gap-2 py-1"><span>📅 ${escapeHtml(d.date)} ${escapeHtml(d.title || '')}</span>
       <button class="btn btn-ghost" data-action="restore" data-kind="day" data-id="${escapeHtml(d.id)}">되살리기</button></div>`).join('')}
-    ${media.length ? `<div class="grid-media size-M mt-2">${media.map(m => `<div class="tile" style="cursor:default"><img src="${escapeHtml(thumbOf(m))}" data-tid="${escapeHtml(m.id)}" alt="">
+    ${media.length ? `<div class="grid-media size-M mt-2">${media.map(m => `<div class="tile" style="cursor:default"><img src="${escapeHtml(thumbOf(m))}" data-tid="${escapeHtml(tidOf(m))}" alt="">
       <button class="btn" style="position:absolute;left:4px;right:4px;bottom:4px;min-height:36px;background:rgba(0,0,0,.65);color:#fff;font-size:13px" data-action="restore" data-kind="media" data-id="${escapeHtml(m.id)}">되살리기</button></div>`).join('')}</div>` : ''}
     ${trashed ? `<p class="sub text-sm mt-2">드라이브 휴지통으로 보낸 것 ${trashed}개는 구글 드라이브 → 휴지통에서 30일 안에 복원할 수 있어요.</p>` : ''}
   </div>`;
@@ -307,6 +358,8 @@ function renderSettings() {
       ${select('heroEffect', '배경 효과', 'heroEffect', [['mix', '섞기 (흐림·흑백·컬러)'], ['blur', '흐리게'], ['mono', '흑백'], ['color', '선명한 컬러']])}
       ${select('heroInterval', '바꾸는 간격', 'heroInterval', [[0, '바꾸지 않기'], [5, '5초마다'], [8, '8초마다'], [15, '15초마다'], [30, '30초마다']])}
     </div>
+    ${select('cardShuffle', '날짜 카드 사진', 'cardShuffle', [['off', '고정 (대표 사진부터 순서대로)'], ['enter', '들어올 때마다 무작위'], [5, '5초마다 하나씩 바뀜'], [10, '10초마다 하나씩 바뀜'], [20, '20초마다 하나씩 바뀜'], [30, '30초마다 하나씩 바뀜']])}
+    <p class="sub text-sm">"대표 사진으로" 정한 사진은 첫 칸에 그대로 있고, 나머지 칸만 바뀌어요.</p>
     <p class="sub text-sm">"내가 고른 사진"은 사진을 크게 볼 때 <b>배경에 넣기</b>를 눌러 고를 수 있어요. 지금 ${p.heroPins.length}장 골랐어요.</p>
   </section>
   <section class="card p-5 grid gap-2">
@@ -347,6 +400,7 @@ function render() {
   document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-current', t.dataset.route === (state.route === 'day' ? 'home' : state.route) ? 'page' : 'false'));
   icons();
   loadVisibleThumbs();
+  startCardTimer();
   const ti = document.getElementById('titleInput');
   if (ti) { ti.focus(); ti.select(); }
 }
@@ -364,10 +418,13 @@ function renderViewer() {
   const pinned = state.prefs.heroPins.includes(m.id);
   const driveUrl = `https://drive.google.com/file/d/${encodeURIComponent(m.driveFileId)}`;
   // 영상: '앨범 안에서 재생'이 켜져 있으면 드라이브 재생기를 바로 넣음
-  let stage = `<img src="${escapeHtml(bigOf(m))}" data-big="${escapeHtml(m.id)}" alt="">`;
+  let stage = `<img src="${escapeHtml(bigOf(m))}" data-big="${escapeHtml(tidOf(m))}" alt="">`;
   if (m.type === 'video') {
-    if (state.prefs.videoInline && !CONFIG.USE_DUMMY) {
+    if (state.prefs.videoInline && !CONFIG.USE_DUMMY && state.playing) {
       stage = `<iframe class="vframe" src="${driveUrl}/preview" allow="autoplay; fullscreen" allowfullscreen title="영상"></iframe>`;
+    } else if (state.prefs.videoInline) {
+      // 바로 재생: 표지 먼저 보여 주고, 누르면 그 자리에서 재생 (드라이브의 검은 첫 화면 대신)
+      stage = `<button class="poster-btn" data-action="playInline" aria-label="영상 재생"><img src="${escapeHtml(bigOf(m))}" data-big="${escapeHtml(tidOf(m))}" alt=""><span class="poster-play"><i data-lucide="play" class="w-8 h-8"></i></span></button>`;
     } else {
       stage += CONFIG.USE_DUMMY
         ? `<a class="btn btn-main" href="#" data-action="playVideo"><i data-lucide="play" class="w-4 h-4"></i>드라이브에서 재생</a>`
@@ -391,7 +448,7 @@ function renderViewer() {
       <button class="btn" style="color:#fff" data-action="prev" aria-label="이전"><i data-lucide="chevron-left" class="w-7 h-7"></i></button>
       <div class="flex-1 flex flex-col items-center gap-2" style="min-height:0">
         ${stage}
-        ${CONFIG.USE_DUMMY && m.type === 'video' && state.prefs.videoInline ? `<p class="text-sm" style="color:#cbd5e1">체험 모드라 영상은 재생되지 않아요. 실제 앱에서는 여기서 바로 재생돼요.</p>` : ''}
+        ${CONFIG.USE_DUMMY && m.type === 'video' && state.prefs.videoInline && state.playing ? `<p class="text-sm" style="color:#cbd5e1">체험 모드라 영상은 재생되지 않아요. 실제 앱에서는 여기서 바로 재생돼요.</p>` : ''}
         ${captionArea}
       </div>
       <button class="btn" style="color:#fff" data-action="next" aria-label="다음"><i data-lucide="chevron-right" class="w-7 h-7"></i></button>
@@ -408,8 +465,11 @@ function renderViewer() {
         <i data-lucide="panel-top" class="w-4 h-4"></i>${pinned ? '배경에서 빼기' : '배경에 넣기'}</button>` : ''}
       ${isAdmin() && m.type === 'photo' ? `<button class="btn" ${lock || (isCover ? 'disabled' : '')} data-action="setCover" style="border:2px solid #fff;color:#fff">
         <i data-lucide="image" class="w-4 h-4"></i>${isCover ? '대표 사진' : '대표 사진으로'}</button>` : ''}
+      ${isAdmin() && m.type === 'video' ? `<button class="btn" ${lock} data-action="togglePosterPick" aria-pressed="${state.pickPoster}" style="border:2px solid #fff;color:#fff">
+        <i data-lucide="image" class="w-4 h-4"></i>표지 고르기</button>` : ''}
       ${isAdmin() ? `<button class="btn" ${lock} data-action="askDelete" style="border:2px solid #fb7185;color:#fecdd3"><i data-lucide="trash-2" class="w-4 h-4"></i>삭제</button>` : ''}
     </div>
+    ${state.pickPoster && isAdmin() && m.type === 'video' ? renderPosterPicker(m, lock) : ''}
     ${state.confirmDelete && isAdmin() ? `<div class="p-4 mx-3 mb-3 rounded-2xl" style="background:#1f2937;color:#fff">
       <p class="font-bold mb-1">이 ${m.type === 'video' ? '영상' : '사진'}을 어떻게 지울까요?</p>
       <p class="text-sm mb-3" style="color:#cbd5e1">앨범에서만 빼면 드라이브 원본은 남아요. 휴지통으로 보내면 드라이브에서도 지워지고, 30일 안에는 드라이브 휴지통에서 되살릴 수 있어요.</p>
@@ -420,10 +480,23 @@ function renderViewer() {
       </div></div>` : ''}`;
   box.hidden = false;
   icons();
-  if (m.type === 'photo' || !state.prefs.videoInline) loadBig(m);
+  loadBig(m);   // 사진이거나, 영상에 표지 사진이 있으면 큰 그림 받기
   loadBig(state.viewerList[(state.viewerIndex + 1) % state.viewerList.length]);   // 다음 사진 미리 받기
   const ci = document.getElementById('captionInput');
   if (ci) ci.focus();
+}
+
+// 영상 표지 고르기: 같은 날 사진 중에서 (자동 = 드라이브 첫 화면, 검으면 예쁜 기본 표지)
+function renderPosterPicker(m, lock) {
+  const photos = mediaOfDay(m.dayId).filter(x => x.type === 'photo');
+  const cur = m.posterId || '';
+  return `<div class="p-3 mx-3 mb-3 rounded-2xl" style="background:#1f2937;color:#fff">
+    <p class="font-bold mb-2">이 영상의 표지로 쓸 사진을 골라 주세요 <span class="text-sm" style="color:#cbd5e1">(같은 날 사진 ${photos.length}장)</span></p>
+    <div class="poster-strip">
+      <button class="poster-pick" ${lock} data-action="setPoster" data-id="" aria-pressed="${cur === ''}"><span class="text-sm font-bold">자동</span></button>
+      ${photos.map(p => `<button class="poster-pick" ${lock} data-action="setPoster" data-id="${escapeHtml(p.id)}" aria-pressed="${cur === p.id}"><img src="${escapeHtml(thumbOf(p))}" data-tid="${escapeHtml(p.id)}" alt="사진 ${escapeHtml(p.fileName)}"></button>`).join('')}
+    </div>
+    ${photos.length ? '' : '<p class="text-sm mt-2" style="color:#cbd5e1">이날 사진이 없어요. 자동 표지를 써요.</p>'}</div>`;
 }
 
 // 닫기 버튼·Esc: 열 때 쌓은 '뒤로' 기록이 있으면 그걸로 닫음 (브라우저 뒤로가기와 똑같이 동작)
@@ -437,6 +510,8 @@ function closeViewer() {
   state.viewerOpen = false;
   state.confirmDelete = false;
   state.editingCaption = false;
+  state.pickPoster = false;
+  state.playing = false;
   const box = document.getElementById('viewer');
   box.hidden = true;
   box.innerHTML = '';   // 영상 재생기도 함께 멈춤

@@ -5,7 +5,7 @@
 // 화면 이동: 주소 기록을 한 칸 쌓아서 브라우저·아이패드 '뒤로가기'로 돌아올 수 있게 함
 let viewerInHistory = false;   // 크게 보기를 열 때 '뒤로' 기록을 쌓았는지
 function go(route, extra = {}) {
-  Object.assign(state, extra, { route, editingTitle: false, confirmDayDelete: false });
+  Object.assign(state, extra, { route, editingTitle: false, confirmDayDelete: false, colorEdit: null });
   // 스키 데이는 날짜로 주소를 만듦 (예: #date-2026-11-27) → 스키 정복 앱이 이 주소로 바로 연결
   const day = dayById(state.dayId);
   const hash = '#' + (route === 'day' && day ? 'date-' + day.date : route);
@@ -22,7 +22,7 @@ function goBack() {
 
 // 크게 보기 열기: '뒤로' 기록을 하나 쌓아서 뒤로가기 = 사진 닫기
 function openViewer(index) {
-  state.viewerIndex = index; state.viewerOpen = true; state.editingCaption = false;
+  state.viewerIndex = index; state.viewerOpen = true; state.editingCaption = false; state.pickPoster = false; state.playing = false;
   try { history.pushState({ inApp: true, viewer: true }, '', location.hash || '#home'); viewerInHistory = true; }
   catch (e) { viewerInHistory = false; }
   renderViewer();
@@ -186,8 +186,10 @@ document.addEventListener('change', e => {
   const sel = e.target.closest && e.target.closest('select[data-pref]');
   if (!sel) return;
   const key = sel.dataset.pref;
-  savePrefs({ [key]: key === 'heroInterval' ? Number(sel.value) : sel.value });
+  const v = sel.value;
+  savePrefs({ [key]: key === 'heroInterval' || (key === 'cardShuffle' && /^\d+$/.test(v)) ? Number(v) : v });
   if (key === 'heroSource' && sel.value === 'pins' && !state.prefs.heroPins.length) showToast('사진을 크게 보고 "배경에 넣기"를 눌러 골라 주세요. 그 전까지는 전체에서 골라요.');
+  if (key === 'cardShuffle') return showToast(v === 'off' ? '날짜 카드 사진을 고정했어요.' : v === 'enter' ? '목록에 들어올 때마다 사진이 바뀌어요.' : v + '초마다 사진이 하나씩 바뀌어요.');
   renderHero();
 });
 
@@ -229,14 +231,22 @@ document.addEventListener('click', e => {
     case 'open': return openViewer(Number(index));
     case 'close': return requestCloseViewer();
     case 'back': return goBack();
-    case 'prev': state.editingCaption = false; state.confirmDelete = false; state.viewerIndex = (state.viewerIndex - 1 + n) % n; return renderViewer();
-    case 'next': state.editingCaption = false; state.confirmDelete = false; state.viewerIndex = (state.viewerIndex + 1) % n; return renderViewer();
+    case 'prev': state.editingCaption = false; state.confirmDelete = false; state.pickPoster = false; state.playing = false; state.viewerIndex = (state.viewerIndex - 1 + n) % n; return renderViewer();
+    case 'next': state.editingCaption = false; state.confirmDelete = false; state.pickPoster = false; state.playing = false; state.viewerIndex = (state.viewerIndex + 1) % n; return renderViewer();
     case 'toggleKid': {
       const kidIds = cur.kidIds.includes(id) ? cur.kidIds.filter(k => k !== id) : [...cur.kidIds, id];
       return updateMedia(cur, { kidIds });
     }
     case 'toggleBest': return updateMedia(cur, { isBest: !cur.isBest }, cur.isBest ? '베스트에서 뺐어요.' : '베스트에 넣었어요.');
     case 'setCover': return updateDay(dayById(cur.dayId), { coverMediaId: cur.id }, '대표 사진으로 정했어요.');
+    case 'playInline':
+      if (CONFIG.USE_DUMMY) return showToast('체험 모드라 영상은 재생되지 않아요. 실제 앱에서는 여기서 바로 재생돼요.');
+      state.playing = true; return renderViewer();
+    case 'togglePosterPick': state.pickPoster = !state.pickPoster; return renderViewer();
+    case 'setPoster':
+      if ((cur.posterId || '') === id) return;
+      state.pickPoster = false;
+      return updateMedia(cur, { posterId: id }, id ? '표지를 바꿨어요.' : '자동 표지로 되돌렸어요.');
     case 'askDelete': state.confirmDelete = true; return renderViewer();
     case 'cancelDelete': state.confirmDelete = false; return renderViewer();
     case 'deleteMedia': return withLoading(btn, () => removeMedia(cur, id));
@@ -267,10 +277,23 @@ document.addEventListener('click', e => {
     case 'info': savePrefs({ info: id }); return render();
     case 'setTheme': savePrefs({ theme: id }); applyTheme(); render(); return showToast('테마를 바꿨어요.');
     case 'toggleVideoInline': savePrefs({ videoInline: btn.checked }); return showToast(btn.checked ? '영상을 앨범 안에서 재생해요.' : '영상은 멈춘 그림으로 보여요.');
-    case 'dayColor': {
-      const d = dayById(state.dayId);
-      if (!d || (d.color || '') === id) return;
-      return updateDay(d, { color: id }, id ? '폴더 색을 바꿨어요.' : '기본색으로 되돌렸어요.');
+    // 폴더 색: 목록 카드에서 고르기 (미리 보기 → 저장)
+    case 'editColor': { const d = dayById(id); state.colorEdit = { id, color: d.color || '' }; return render(); }
+    case 'draftColor': {
+      if (!state.colorEdit) return;
+      state.colorEdit.color = id;
+      // 화면 전체를 다시 그리지 않고 그 카드 색만 바꿈 (사진이 섞이지 않게)
+      const wrap = btn.closest('.ticket-wrap');
+      wrap.querySelector('.stub').style.background = id || 'var(--ticket)';
+      wrap.querySelectorAll('[data-action=draftColor]').forEach(s => s.setAttribute('aria-pressed', String(s.dataset.id === id)));
+      return;
+    }
+    case 'cancelColor': state.colorEdit = null; return render();
+    case 'saveColor': {
+      const ed = state.colorEdit; state.colorEdit = null;
+      const d = ed && dayById(ed.id);
+      if (!d || (d.color || '') === ed.color) return render();
+      return updateDay(d, { color: ed.color }, ed.color ? '폴더 색을 저장했어요.' : '기본색으로 되돌렸어요.');
     }
     case 'pinHero': {
       const pins = state.prefs.heroPins.includes(cur.id) ? state.prefs.heroPins.filter(x => x !== cur.id) : [...state.prefs.heroPins, cur.id];

@@ -60,6 +60,9 @@ const state = {
   viewerList: [],      // 크게 보기에서 넘길 목록
   viewerIndex: 0,
   confirmDelete: false,    // 크게 보기에서 '삭제' 확인 창 열림
+  colorEdit: null,         // 목록에서 폴더 색 고르는 중 {id, color}
+  pickPoster: false,       // 크게 보기에서 영상 '표지 고르기' 열림
+  playing: false,          // 크게 보기에서 영상 재생 버튼을 눌렀는지
   confirmDayDelete: false, // 스키 데이 '지우기' 확인 창 열림
   lockMode: 'login',   // 잠금 화면: 'login'(비밀번호) / 'create'(처음 만들기) / 'code'(Gmail 확인 코드)
   codeTicket: '',      // 확인 코드 단계에서 서버가 준 번호표 (비밀번호 다음 단계용)
@@ -82,6 +85,7 @@ const DEFAULT_PREFS = {
   size: 'M',            // 사진 크기 S/M/L
   info: 'simple',       // simple 간단히 / detail 자세히
   groupBy: 'day',       // day 스키 데이 / week 주 / month 월 / year 연 / all 전체
+  cardShuffle: 10,      // 날짜 카드 사진: 'off' 고정 / 'enter' 들어올 때마다 / 숫자 = 몇 초마다 하나씩
   videoInline: true,    // 영상을 앨범 안에서 바로 재생
 };
 function loadPrefs() {
@@ -244,8 +248,52 @@ const store = {
 };
 
 /** ===== 사진 그림: 체험 모드는 가짜 그림, 진짜는 서버에서 썸네일을 받아 옴 ===== */
-const thumbOf = m => m.thumb || state.thumbs[m.id] || PLACEHOLDER;
-const bigOf = m => m.thumb || state.bigs[m.id] || state.thumbs[m.id] || PLACEHOLDER;
+// 영상 표지: 관리자가 고른 같은 날 사진(posterId)이 있으면 그 사진을 대신 보여 줌
+const posterOf = m => (m && m.type === 'video' && m.posterId && mediaById(m.posterId)) || m;
+const tidOf = m => posterOf(m).id;   // 썸네일을 받아 올 id (영상이면 표지 사진 id)
+const thumbOf = m => { const s = posterOf(m); return s.thumb || state.thumbs[s.id] || PLACEHOLDER; };
+const bigOf = m => {
+  const s = posterOf(m);
+  if (s.type === 'video') return thumbOf(s);   // 영상 자체 그림은 큰 것도 검을 수 있어 작은 것(자동 표지)으로
+  return s.thumb || state.bigs[s.id] || state.thumbs[s.id] || PLACEHOLDER;
+};
+
+// 영상 첫 화면이 거의 검정이면 → 스키 데이 색으로 만든 예쁜 표지로 바꿈
+function videoPoster(m) {
+  const day = dayById(m.dayId) || {};
+  const theme = getComputedStyle(document.documentElement).getPropertyValue('--slope').trim();
+  const c = [day.color, theme].find(x => /^#[0-9a-fA-F]{6}$/.test(x || '')) || '#0b4fd6';
+  const label = day.date ? day.date.slice(5).replace('-', '.') + ' 영상' : '영상';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="#0b1424"/></linearGradient></defs>
+    <rect width="200" height="200" fill="url(#g)"/>
+    <path d="M0 150 L45 98 L75 124 L118 72 L200 150 L200 200 L0 200Z" fill="#fff" opacity=".16"/>
+    <path d="M0 176 Q100 138 200 168 L200 200 L0 200Z" fill="#fff" opacity=".32"/>
+    <g fill="#fff" opacity=".7"><circle cx="30" cy="34" r="2"/><circle cx="160" cy="26" r="2.5"/><circle cx="120" cy="50" r="1.6"/><circle cx="62" cy="62" r="1.8"/><circle cx="178" cy="78" r="1.6"/></g>
+    <text x="100" y="190" text-anchor="middle" font-family="sans-serif" font-size="15" font-weight="700" fill="#fff">${label}</text></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+const darkChecked = new Set();
+function fixDarkVideoThumb(id) {
+  const m = mediaById(id);
+  if (!m || m.type !== 'video' || darkChecked.has(id) || !state.thumbs[id]) return;
+  darkChecked.add(id);
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 16;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0, 16, 16);
+      const d = g.getImageData(0, 0, 16, 16).data;
+      let sum = 0;
+      for (let i = 0; i < d.length; i += 4) sum += d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+      if (sum / 256 < 30) {   // 평균 밝기가 아주 어두우면(0~255 중 30 미만)
+        state.thumbs[id] = videoPoster(m);
+        document.querySelectorAll(`img[data-tid="${CSS.escape(id)}"]`).forEach(el => { el.src = state.thumbs[id]; });
+      }
+    } catch (e) { /* 검사 실패하면 원래 그림 그대로 */ }
+  };
+  img.src = state.thumbs[id];
+}
 const thumbLoading = new Set();   // 지금 받는 중인 id (같은 걸 두 번 안 받게)
 
 // 화면에 있는 그림(data-tid) 중 아직 없는 썸네일을 20장씩 받아서 채움
@@ -260,6 +308,7 @@ async function loadVisibleThumbs() {
       const got = await store.getThumbs(batch, 400);
       Object.keys(got || {}).forEach(id => { if (got[id]) state.thumbs[id] = got[id]; });
       batch.forEach(id => document.querySelectorAll(`img[data-tid="${CSS.escape(id)}"]`).forEach(img => { if (state.thumbs[id]) img.src = state.thumbs[id]; }));
+      batch.forEach(fixDarkVideoThumb);
     } catch (e) {
       console.warn('썸네일을 못 받았어요', e);   // 그림만 회색으로 남고 앱은 계속
     } finally {
@@ -268,9 +317,10 @@ async function loadVisibleThumbs() {
   }
 }
 
-// 크게 보기: 큰 그림 받기 (받는 동안은 작은 썸네일)
+// 크게 보기: 큰 그림 받기 (받는 동안은 작은 썸네일). 영상은 표지 사진이 있을 때만
 async function loadBig(m) {
-  if (CONFIG.USE_DUMMY || !m || state.bigs[m.id]) return;
+  m = posterOf(m);
+  if (CONFIG.USE_DUMMY || !m || m.type !== 'photo' || state.bigs[m.id]) return;
   try {
     const got = await store.getThumbs([m.id], 1600);
     if (got && got[m.id]) {
@@ -325,7 +375,7 @@ const coverOf = d => mediaById(d.coverMediaId) || mediaOfDay(d.id)[0];
 /** ===== 저장 동작: 먼저 화면을 바꾸고(빠르게), 실패하면 되돌림 ===== */
 async function updateMedia(m, patch, okMsg) {
   if (state.pending.has(m.id)) return;          // 저장 중이면 무시 (중복 클릭)
-  const backup = { kidIds: [...m.kidIds], isBest: m.isBest, caption: m.caption };
+  const backup = { kidIds: [...m.kidIds], isBest: m.isBest, caption: m.caption, posterId: m.posterId || '' };
   Object.assign(m, patch);
   state.pending.add(m.id);
   renderViewer();
