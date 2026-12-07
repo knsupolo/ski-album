@@ -25,7 +25,23 @@ function openViewer(index) {
   state.viewerIndex = index; state.viewerOpen = true; state.editingCaption = false; state.pickPoster = false; state.playing = false;
   try { history.pushState({ inApp: true, viewer: true }, '', location.hash || '#home'); viewerInHistory = true; }
   catch (e) { viewerInHistory = false; }
+  lockScroll();
   renderViewer();
+}
+
+// 사진 크게 보기 동안 뒤 화면 고정 (아이패드에서 뒤 목록·아래 메뉴가 같이 밀리는 문제)
+let savedScrollY = 0;
+function lockScroll() {
+  if (document.body.classList.contains('scroll-lock')) return;
+  savedScrollY = window.scrollY;
+  document.body.style.top = -savedScrollY + 'px';
+  document.body.classList.add('scroll-lock');
+}
+function unlockScroll() {
+  if (!document.body.classList.contains('scroll-lock')) return;
+  document.body.classList.remove('scroll-lock');
+  document.body.style.top = '';
+  window.scrollTo(0, savedScrollY);
 }
 
 // 브라우저 뒤로가기·앞으로가기 (아이패드 화면 왼쪽 끝에서 밀기 포함)
@@ -134,6 +150,7 @@ function setLockMode(mode, email) {
 }
 
 async function showLock(message) {
+  unlockScroll();
   document.getElementById('app').hidden = true;
   document.getElementById('tabbar').hidden = true;
   document.getElementById('viewer').hidden = true;
@@ -371,12 +388,58 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') requestCloseViewer();
 });
 
-// 손가락으로 옆으로 밀어 넘기기 (아이패드·아이폰)
+// 사진 크게 보기: 두 손가락으로 확대, 확대한 채 한 손가락으로 이동, 두 번 톡 = 2.5배/원래대로
+// 확대하지 않았을 때 옆으로 밀면 이전·다음 사진
+const zoom = { s: 1, x: 0, y: 0, d0: 0, s0: 1, px: 0, py: 0, x0: 0, y0: 0, lastTap: 0, multi: false };
+const zoomImg = () => document.querySelector('#viewerStage img[data-big]');
+function applyZoom() {
+  const img = zoomImg(); if (!img) return;
+  if (zoom.s <= 1.01) { zoom.s = 1; zoom.x = 0; zoom.y = 0; }
+  // 너무 멀리 끌고 가지 않게
+  const maxX = img.clientWidth * (zoom.s - 1) / 2, maxY = img.clientHeight * (zoom.s - 1) / 2;
+  zoom.x = Math.max(-maxX, Math.min(maxX, zoom.x)); zoom.y = Math.max(-maxY, Math.min(maxY, zoom.y));
+  img.style.transform = zoom.s === 1 ? '' : `translate(${zoom.x}px,${zoom.y}px) scale(${zoom.s})`;
+}
+function resetZoom() { zoom.s = 1; zoom.x = 0; zoom.y = 0; }
+const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
 let touchX = null;
-document.getElementById('viewer').addEventListener('touchstart', e => { touchX = e.touches[0].clientX; }, { passive: true });
-document.getElementById('viewer').addEventListener('touchend', e => {
-  if (touchX === null || state.editingCaption) return;
-  const dx = e.changedTouches[0].clientX - touchX;
+const viewerBox = document.getElementById('viewer');
+viewerBox.addEventListener('touchstart', e => {
+  const onStage = e.target.closest && e.target.closest('#viewerStage');
+  if (e.touches.length === 2 && onStage && zoomImg()) {
+    zoom.multi = true; zoom.d0 = dist(e.touches); zoom.s0 = zoom.s; touchX = null;
+  } else if (e.touches.length === 1) {
+    zoom.multi = false;
+    touchX = e.touches[0].clientX;
+    zoom.px = e.touches[0].clientX; zoom.py = e.touches[0].clientY; zoom.x0 = zoom.x; zoom.y0 = zoom.y;
+  }
+}, { passive: true });
+viewerBox.addEventListener('touchmove', e => {
+  if (!zoomImg()) return;
+  if (e.touches.length === 2 && zoom.multi) {
+    zoom.s = Math.max(1, Math.min(4, zoom.s0 * dist(e.touches) / (zoom.d0 || 1)));
+    applyZoom();
+  } else if (e.touches.length === 1 && zoom.s > 1) {
+    zoom.x = zoom.x0 + e.touches[0].clientX - zoom.px; zoom.y = zoom.y0 + e.touches[0].clientY - zoom.py;
+    applyZoom();
+  }
+}, { passive: true });
+viewerBox.addEventListener('touchend', e => {
+  if (e.touches.length) return;            // 아직 손가락이 남아 있음
+  if (zoom.multi) { zoom.multi = false; touchX = null; return; }
+  const t = e.changedTouches[0];
+  // 두 번 톡: 확대/원래대로
+  if (e.target.closest && e.target.closest('#viewerStage img[data-big]')) {
+    const now = Date.now();
+    if (now - zoom.lastTap < 300 && touchX !== null && Math.abs(t.clientX - touchX) < 10) {
+      zoom.lastTap = 0;
+      if (zoom.s > 1) resetZoom(); else { zoom.s = 2.5; const r = zoomImg().getBoundingClientRect(); zoom.x = (r.left + r.width / 2 - t.clientX) * 1.5; zoom.y = (r.top + r.height / 2 - t.clientY) * 1.5; }
+      applyZoom(); touchX = null; return;
+    }
+    zoom.lastTap = now;
+  }
+  if (touchX === null || state.editingCaption || zoom.s > 1) { touchX = null; return; }
+  const dx = t.clientX - touchX;
   touchX = null;
   if (Math.abs(dx) < 50) return;
   document.querySelector(dx > 0 ? '[data-action=prev]' : '[data-action=next]')?.click();

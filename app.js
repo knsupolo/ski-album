@@ -17,7 +17,7 @@ const CONFIG = {
   SEASON_APP_URL: 'https://knsupolo.github.io/ski-season-2627/',
   TITLE_MAX: 40,                     // 앨범(날짜 폴더) 제목 최대 글자
   NAME_KEY: 'skialbum_name',         // 앨범 이름 (잠금 화면에 바로 보이게 기기에 기억)
-  DEFAULT_NAME: '우리 가족 앨범',
+  DEFAULT_NAME: '추억서랍',
   NAME_MAX: 20,
   SKI_CATEGORY: '스키',              // 이 카테고리에서만 '스키 일기 보기' 버튼
   SYNC_KEY: 'skialbum_lastsync',     // 마지막 자동 맞추기 시각

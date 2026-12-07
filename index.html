@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>우리 가족 앨범</title>
+  <title>추억서랍</title>
   <meta name="claude:viewport-fit-sides" content="cover">
   <!-- 글꼴: 제목은 굵은 고딕, 본문은 읽기 편한 고딕 -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -34,7 +34,13 @@
     *{box-sizing:border-box;min-width:0}
     [hidden]{display:none!important} /* 숨김이 다른 display 규칙에 덮이지 않게 */
     html,body{margin:0}
-    body{background:var(--bg);color:var(--ink);font:16px/1.55 'Gothic A1',system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+    /* 아이패드·아이폰: 두 손가락으로 화면 전체가 확대되면 아래 메뉴가 따라 움직임 → 화면 확대는 막고(사진 크게 보기에서만 확대) */
+    html{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%;overscroll-behavior-y:none}
+    /* --tabbar-h: 아래 메뉴 높이. 떠 있는 버튼(예: 앱서랍으로)은 이 위에 두기 */
+    :root{--tabbar-h:64px}
+    body{background:var(--bg);color:var(--ink);font:16px/1.55 'Gothic A1',system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom,0px))}
+    /* 사진 크게 보기 중에는 뒤 화면이 같이 밀리지 않게 고정 */
+    body.scroll-lock{position:fixed;left:0;right:0;overflow:hidden}
     .wrap{max-width:1100px;margin:0 auto;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
     .display{font-family:'Black Han Sans','Gothic A1',sans-serif;font-weight:400;letter-spacing:-.01em;line-height:1.1}
     .card{background:var(--card);border:1px solid var(--line);border-radius:18px}
@@ -129,10 +135,15 @@
     @media(max-width:520px){.hero{grid-template-columns:repeat(2,minmax(0,1fr));height:150px}.hslot:nth-child(n+3){display:none}}
     @media(prefers-reduced-motion:reduce){.hslot{transition:none}}
     .vframe{width:min(100%,960px);aspect-ratio:16/9;max-height:calc(100svh - 230px);border:0;border-radius:10px;background:#000}
-    .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+    .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);transform:translateZ(0);-webkit-transform:translateZ(0);backface-visibility:hidden}
+    body.scroll-lock .tabbar{visibility:hidden}
     .tab{flex:1;min-height:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:13px;font-weight:700;color:var(--sub);background:none;border:0;cursor:pointer}
     .tab[aria-current=page]{color:var(--slope)}
-    .viewer{position:fixed;inset:0;z-index:50;background:rgba(5,10,20,.94);display:flex;flex-direction:column;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+    .viewer{position:fixed;inset:0;z-index:50;background:rgba(5,10,20,.94);display:flex;flex-direction:column;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);overscroll-behavior:contain;overflow-y:auto}
+    #viewerStage{touch-action:none;overflow:hidden}   /* 사진 확대·이동은 앱이 직접 처리 */
+    #viewerStage img[data-big]{transform-origin:center center;will-change:transform}
+    #viewerStage>div{overflow:hidden;align-self:stretch;justify-content:center}   /* 확대한 사진이 버튼을 덮지 않게 */
+    #viewerStage>button{position:relative;z-index:2}
     .viewer img{max-height:calc(100svh - 230px);max-width:100%;object-fit:contain;margin:auto;border-radius:10px}
     input[type=text],input[type=password],input[type=url]{font-size:16px;min-height:44px;width:100%;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:var(--bg);color:var(--ink)}
     @media(prefers-reduced-motion:no-preference){.ticket{transition:transform .15s}.ticket:active{transform:scale(.98)}}
@@ -142,7 +153,7 @@
   <!-- 잠금 화면 (비밀번호 입력 전에는 앨범이 안 보임) -->
   <section id="lockScreen" class="wrap" style="min-height:100svh;display:flex;align-items:center;justify-content:center" hidden>
     <form id="lockForm" class="card p-6 w-full" style="max-width:380px">
-      <p id="lockTitle" class="display text-3xl mb-1">우리 가족 앨범</p>
+      <p id="lockTitle" class="display text-3xl mb-1">추억서랍</p>
       <p id="lockDesc" class="sub mb-5">비밀번호를 입력해 주세요.</p>
       <label for="lockInput" id="lockLabel" class="font-bold text-sm">비밀번호</label>
       <input id="lockInput" type="password" autocomplete="current-password" class="mt-1 mb-4">
@@ -163,7 +174,7 @@
     <div id="hero" class="hero" aria-hidden="true"></div>
     <header class="wrap pt-5 pb-3 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 id="albumTitle" class="display text-4xl">우리 가족 앨범</h1>
+        <h1 id="albumTitle" class="display text-4xl">추억서랍</h1>
         <p id="seasonSummary" class="sub mt-1"></p>
       </div>
       <div class="flex items-center gap-2">

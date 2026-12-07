@@ -501,6 +501,7 @@ function renderViewer() {
         <button class="btn" style="color:#fff;border:1px solid #64748b" data-action="cancelDelete">취소</button>
       </div></div>` : ''}`;
   box.hidden = false;
+  resetZoom();   // 다른 사진으로 넘어가면 확대 풀기
   icons();
   loadBig(m);   // 사진이거나, 영상에 표지 사진이 있으면 큰 그림 받기
   loadBig(state.viewerList[(state.viewerIndex + 1) % state.viewerList.length]);   // 다음 사진 미리 받기
@@ -538,4 +539,5 @@ function closeViewer() {
   box.hidden = true;
   box.innerHTML = '';   // 영상 재생기도 함께 멈춤
   render();
+  unlockScroll();   // 화면을 다시 그린 뒤 원래 보던 위치로
 }
