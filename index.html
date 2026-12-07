@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>스키 가족 앨범</title>
+  <title>우리 가족 앨범</title>
   <meta name="claude:viewport-fit-sides" content="cover">
   <!-- 글꼴: 제목은 굵은 고딕, 본문은 읽기 편한 고딕 -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -70,7 +70,14 @@
     .mcard .tile{border-radius:0}
     .meta{padding:8px 10px;font-size:13px;line-height:1.4}
     .size-S .meta{padding:6px;font-size:12px}
-    /* 스키 데이 카드 크기 */
+    /* 카테고리 고르기 (스키·여행·…) */
+    .cat-bar{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:10px;scrollbar-width:none}
+    .cat-chip{flex:0 0 auto;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:800;cursor:pointer;white-space:nowrap}
+    .cat-chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+    .cat-chip:focus-visible{outline:3px solid var(--ticket);outline-offset:2px}
+    .cat-badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--line);color:var(--ink);vertical-align:2px}
+    @keyframes spin{to{transform:rotate(360deg)}} .spin{animation:spin 1s linear infinite}
+    /* 앨범 카드 크기 */
     .day-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
     .day-grid.size-S{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:8px}
     .day-grid.size-L{grid-template-columns:1fr}
@@ -135,7 +142,7 @@
   <!-- 잠금 화면 (비밀번호 입력 전에는 앨범이 안 보임) -->
   <section id="lockScreen" class="wrap" style="min-height:100svh;display:flex;align-items:center;justify-content:center" hidden>
     <form id="lockForm" class="card p-6 w-full" style="max-width:380px">
-      <p class="display text-3xl mb-1">스키 가족 앨범</p>
+      <p id="lockTitle" class="display text-3xl mb-1">우리 가족 앨범</p>
       <p id="lockDesc" class="sub mb-5">비밀번호를 입력해 주세요.</p>
       <label for="lockInput" id="lockLabel" class="font-bold text-sm">비밀번호</label>
       <input id="lockInput" type="password" autocomplete="current-password" class="mt-1 mb-4">
@@ -156,12 +163,12 @@
     <div id="hero" class="hero" aria-hidden="true"></div>
     <header class="wrap pt-5 pb-3 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 class="display text-4xl">26/27 스키 가족 앨범</h1>
+        <h1 id="albumTitle" class="display text-4xl">우리 가족 앨범</h1>
         <p id="seasonSummary" class="sub mt-1"></p>
       </div>
       <div class="flex items-center gap-2">
         <span id="roleChip" class="chip" style="background:var(--slope)"></span>
-        <button id="syncBtn" class="btn btn-main" data-action="sync"><i data-lucide="refresh-cw" class="w-4 h-4"></i>새 사진 불러오기</button>
+        <button id="syncBtn" class="btn btn-main" data-action="sync"><i data-lucide="refresh-cw" class="w-4 h-4"></i>드라이브와 맞추기</button>
       </div>
     </header>
     <main id="view" class="wrap pb-6"></main>
@@ -170,7 +177,7 @@
   <!-- 아래 탭 -->
   <nav id="tabbar" class="tabbar" hidden>
     <div class="wrap flex" style="padding-left:max(4vw,8px);padding-right:max(4vw,8px)">
-      <button class="tab" data-route="home"><i data-lucide="ticket" class="w-5 h-5"></i>스키 데이</button>
+      <button class="tab" data-route="home"><i data-lucide="images" class="w-5 h-5"></i>앨범</button>
       <button class="tab" data-route="kids"><i data-lucide="users" class="w-5 h-5"></i>가족별</button>
       <button class="tab" data-route="best"><i data-lucide="star" class="w-5 h-5"></i>베스트</button>
       <button class="tab" data-route="settings"><i data-lucide="settings" class="w-5 h-5"></i>설정</button>

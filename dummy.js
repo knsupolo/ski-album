@@ -1,5 +1,5 @@
 /**
- * 스키 가족 앨범 — 가짜 데이터 (dummy.js)
+ * 가족 앨범 — 가짜 데이터 (dummy.js)
  * - app.js의 CONFIG.GAS_URL이 비어 있을 때만 쓰는 체험용 데이터
  * - 공개 저장소라 실명 금지. 그림은 코드가 그린 가짜 썸네일
  */
@@ -35,12 +35,15 @@ window.SkiDummy = (function () {
       { id: 'dad', name: '아빠', color: '#0f766e', sortOrder: 4 },
       { id: 'mom', name: '엄마', color: '#a855f7', sortOrder: 5 },
     ];
-    const days = [
+    const days = [  // category가 비어 있으면 '스키' (예전 폴더)
       { id: 'd1', date: '2026-11-27', title: '개장 첫날! 다 같이 초급 코스', status: 'ok', color: '' },
       { id: 'd2', date: '2026-11-28', title: '셋째 처음으로 리프트 탄 날', status: 'ok', color: '#0b4fd6' },
       { id: 'd3', date: '2026-11-29', title: '눈 펑펑, 오후엔 썰매', status: 'ok', color: '#9d5cf0' },
       { id: 'd4', date: '2026-12-05', title: '아빠랑 중급 코스 도전', status: 'ok', color: '' },
       { id: 'd5', date: '2027-01-02', title: '새해 첫 스키', status: 'ok', color: '#1f7a4d' },
+      // 스키 말고 다른 카테고리 (드라이브: 앨범 폴더/여행/2026-08-01~08-04 제주 여행)
+      { id: 't1', date: '2026-08-01', endDate: '2026-08-04', category: '여행', folderTitle: '제주 여행', title: '', status: 'ok', color: '#0e7c80' },
+      { id: 't2', date: '2026-10-03', category: '가족 행사', folderTitle: '추석 할머니댁', title: '', status: 'ok', color: '#a16207' },
     ];
     const media = [];
     days.forEach((d, di) => {

@@ -42,7 +42,9 @@ window.addEventListener('popstate', () => {
 function routeFromHash() {
   const h = (location.hash || '').slice(1);
   if (h.startsWith('date-')) {
-    const day = shownDays().find(d => d.date === h.slice(5));
+    // 스키 정복 앱에서 온 링크: 같은 날짜면 '스키' 앨범을 먼저
+    const same = shownDays().filter(d => d.date === h.slice(5));
+    const day = same.find(d => dayCategory(d) === CONFIG.SKI_CATEGORY) || same[0];
     if (day) { state.dayId = day.id; state.route = 'day'; }
     else { state.route = 'home'; showToast(h.slice(5) + ' 날짜의 사진이 아직 없어요.'); }
   } else if (['home', 'kids', 'best', 'settings'].includes(h)) state.route = h;
@@ -50,9 +52,8 @@ function routeFromHash() {
 }
 
 // 앨범 데이터 불러오기 (실패하면 다시 시도 화면)
-async function loadData() {
-  state.loading = true; state.loadError = '';
-  render();
+async function loadData(quiet) {
+  if (!quiet) { state.loading = true; state.loadError = ''; render(); }
   try {
     const data = await store.loadAll();
     state.kids = data.kids || []; state.days = data.days || []; state.media = data.media || [];
@@ -62,9 +63,38 @@ async function loadData() {
   } finally {
     state.loading = false;
   }
-  routeFromHash();
+  if (!quiet) routeFromHash();
   renderHero();
-  render();
+  if (!quiet || document.getElementById('viewer').hidden) render();
+}
+
+// 드라이브와 맞춘 결과를 한 줄로
+function syncMessage(r) {
+  const parts = [];
+  if (r.added) parts.push(`새 사진·영상 ${r.added}개`);
+  if (r.renamed) parts.push(`이름 바뀐 폴더 ${r.renamed}개`);
+  if (r.moved) parts.push(`옮긴 사진 ${r.moved}개`);
+  if (r.removed) parts.push(`드라이브에서 사라진 폴더 ${r.removed}개`);
+  return parts.length ? parts.join(', ') + '를 반영했어요.' : '';
+}
+
+// 드라이브와 맞추기 (버튼 / 관리자가 앱을 열 때 자동). auto면 바뀐 게 있을 때만 알림
+async function runSync(auto) {
+  if (state.syncing || !isAdmin()) return;
+  state.syncing = true; renderHero();
+  try {
+    const r = await store.sync();
+    const msg = syncMessage(r);
+    if (msg || !auto) showToast(msg || '드라이브와 똑같아요. 바뀐 게 없어요.');
+    if (r.nextCursor !== null && r.nextCursor !== undefined) showToast('사진이 많아 일부만 맞췄어요. 한 번 더 눌러 주세요.');
+    if (r.wrongNames && r.wrongNames.length && !auto) showToast('날짜로 시작하지 않는 폴더는 건너뛰었어요: ' + r.wrongNames.slice(0, 3).join(', ') + ' (예: 2026-12-05 비발디)', 'error');
+    state.syncing = false;
+    if (msg) await loadData(true);
+  } catch (e) {
+    if (!auto) showToast('드라이브와 맞추지 못했어요: ' + e.message, 'error');
+  } finally {
+    state.syncing = false; renderHero();
+  }
 }
 
 async function enterApp(role) {
@@ -74,6 +104,9 @@ async function enterApp(role) {
   document.getElementById('tabbar').hidden = false;
   renderHero();
   await loadData();
+  // 관리자: 마지막으로 맞춘 지 10분이 지났으면 드라이브와 자동으로 맞춤 (화면은 그대로 쓰면서 뒤에서)
+  const last = Number(getSetting(CONFIG.SYNC_KEY) || 0);
+  if (isAdmin() && !CONFIG.USE_DUMMY && Date.now() - last > CONFIG.AUTO_SYNC_MIN * 60000) runSync(true);
 }
 
 // 잠금 화면 모양: login(입력) / create(처음 관리자 비밀번호 만들기) / code(Gmail 확인 코드)
@@ -109,7 +142,7 @@ async function showLock(message) {
   if (message) showToast(message, 'error');
   try { document.getElementById('lockInput').focus(); } catch (e) { /* 무시 */ }
   // 아직 관리자 비밀번호가 없으면 '만들기' 화면
-  try { const st = await store.authStatus(); if (!st.hasPassword) setLockMode('create'); }
+  try { const st = await store.authStatus(); applyAlbumName(st.albumName); if (!st.hasPassword) setLockMode('create'); }
   catch (e) { showToast(e.message, 'error'); }
 }
 
@@ -119,6 +152,7 @@ async function start() {
   try {
     const r = await store.ping();
     state.hasFamily = !!r.hasFamily;
+    applyAlbumName(r.albumName);
     await enterApp(r.role);
   } catch (e) {
     if (!document.getElementById('lockScreen').hidden) return;   // 이미 잠금 화면(입장권 만료)
@@ -159,6 +193,19 @@ document.getElementById('lockForm').addEventListener('submit', e => {
     if (r.role === 'admin') { try { state.hasFamily = !!(await store.ping()).hasFamily; } catch (err) { /* 무시 */ } }
     await enterApp(r.role);
     if (state.lockMode === 'create') showToast('관리자 비밀번호를 만들었어요. 설정에서 가족 비밀번호도 정해 주세요.');
+  });
+});
+
+// 설정: 앨범 이름
+document.addEventListener('submit', e => {
+  if (!e.target.dataset || e.target.dataset.form !== 'albumName') return;
+  e.preventDefault();
+  const v = document.getElementById('albumNameInput').value.trim();
+  if (!v) return showToast('앨범 이름을 한 글자 이상 적어 주세요.', 'error');
+  withLoading(e.target.querySelector('button'), async () => {
+    const r = await store.setAlbumName(v);
+    applyAlbumName(r.albumName || v);
+    showToast('앨범 이름을 바꿨어요.');
   });
 });
 
@@ -263,14 +310,8 @@ document.addEventListener('click', e => {
       // 3단계: 진짜 파일이면 드라이브 재생 화면을 새 탭으로
       if (!CONFIG.USE_DUMMY && cur.driveFileId) return window.open('https://drive.google.com/file/d/' + encodeURIComponent(cur.driveFileId) + '/view', '_blank', 'noopener');
       return showToast('실제 앱에서는 구글 드라이브 재생 화면이 새 탭으로 열려요.');
-    case 'sync':
-      return withLoading(btn, async () => {
-        const r = await store.sync();
-        showToast(r.added ? `새 사진·영상 ${r.added}개를 불러왔어요.` : '새로 올라온 사진이 없어요.');
-        if (r.nextCursor !== null && r.nextCursor !== undefined) showToast('사진이 많아 일부만 불러왔어요. 한 번 더 눌러 주세요.');
-        if (r.wrongNames && r.wrongNames.length) showToast('날짜 모양이 아닌 폴더는 건너뛰었어요: ' + r.wrongNames.slice(0, 3).join(', ') + ' (예: 2026-12-05)', 'error');
-        await loadData();
-      });
+    case 'sync': return runSync(false);
+    case 'category': state.category = id; return render();
     // 보기 설정 (이 기기에 저장)
     case 'groupBy': savePrefs({ groupBy: id }); return render();
     case 'size': savePrefs({ size: id }); return render();

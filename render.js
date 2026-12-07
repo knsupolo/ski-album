@@ -15,7 +15,7 @@ function viewToolbar(withGroup) {
   const seg = (action, items, cur) => `<div class="seg" role="group">${items.map(([v, label]) =>
     `<button class="seg-btn" data-action="${action}" data-id="${v}" aria-pressed="${cur === v}">${label}</button>`).join('')}</div>`;
   return `<div class="toolbar">
-    ${withGroup ? seg('groupBy', [['day', '스키 데이'], ['week', '주'], ['month', '월'], ['year', '연'], ['all', '전체']], p.groupBy) : ''}
+    ${withGroup ? seg('groupBy', [['day', '앨범별'], ['week', '주'], ['month', '월'], ['year', '연'], ['all', '전체']], p.groupBy) : ''}
     ${seg('size', [['S', '작게'], ['M', '중간'], ['L', '크게']], p.size)}
     ${seg('info', [['simple', '간단히'], ['detail', '자세히']], p.info)}
   </div>`;
@@ -77,7 +77,10 @@ function renderHero() {
   fitHeroColumns();
   const all = shownMedia();
   const photos = all.filter(m => m.type === 'photo').length;
-  document.getElementById('seasonSummary').textContent = `스키 데이 ${shownDays().length}일 · 사진 ${photos}장 · 영상 ${all.length - photos}개`;
+  document.getElementById('seasonSummary').textContent = `앨범 ${shownDays().length}개 · 사진 ${photos}장 · 영상 ${all.length - photos}개`;
+  const sb = document.getElementById('syncBtn');
+  sb.innerHTML = state.syncing ? '<i data-lucide="loader" class="w-4 h-4 spin"></i>맞추는 중…' : '<i data-lucide="refresh-cw" class="w-4 h-4"></i>드라이브와 맞추기';
+  sb.disabled = state.syncing;
   const chip = document.getElementById('roleChip');
   chip.textContent = isAdmin() ? '관리자' : '가족 보기';
   chip.style.background = isAdmin() ? 'var(--slope)' : '#6b7a90';
@@ -140,7 +143,7 @@ function sortedMedia(list) {
 }
 
 function renderPeriods(by) {
-  const list = sortedMedia(shownMedia());
+  const list = sortedMedia(shownMedia().filter(m => inCategory(dayById(m.dayId))));
   state.viewerList = list;
   if (by === 'all') return `<p class="sub mb-2">전체 ${list.length}개</p>${mediaGrid(list)}`;
   const groups = [];
@@ -154,7 +157,7 @@ function renderPeriods(by) {
   if (!groups.length) return mediaGrid([]);
   return groups.map(g => {
     const days = new Set(g.items.map(m => m.dayId)).size;
-    return `<section class="mb-6"><h3 class="period"><span>${escapeHtml(g.label)}</span><span class="sub text-sm">스키 데이 ${days}일 · ${g.items.length}개</span></h3>
+    return `<section class="mb-6"><h3 class="period"><span>${escapeHtml(g.label)}</span><span class="sub text-sm">앨범 ${days}개 · ${g.items.length}개</span></h3>
       ${mediaGrid(g.items, '', g.start)}</section>`;
   }).join('');
 }
@@ -172,12 +175,23 @@ function renderError() {
     <button class="btn btn-main" data-action="retry"><i data-lucide="rotate-cw" class="w-4 h-4"></i>다시 시도</button></div>`;
 }
 
-// 홈: 스키 데이 카드 또는 주·월·연·전체 모아보기
+// 카테고리 고르기 (스키·여행·…). 카테고리가 하나뿐이면 안 보임
+function categoryBar() {
+  const cats = categories();
+  if (cats.length < 2) return '';
+  const all = shownDays();
+  const chip = (id, label, n) => `<button class="cat-chip" data-action="category" data-id="${escapeHtml(id)}" aria-pressed="${state.category === id}">${escapeHtml(label)} <span class="opacity-70">${n}</span></button>`;
+  return `<div class="cat-bar" role="group" aria-label="카테고리">${chip('all', '전체', all.length)}${cats.map(c => chip(c, c, all.filter(d => dayCategory(d) === c).length)).join('')}</div>`;
+}
+
+// 홈: 앨범 카드 또는 주·월·연·전체 모아보기
 function renderHome() {
   const by = state.prefs.groupBy;
-  const head = `<div class="flex flex-wrap items-end justify-between gap-2 mb-3"><h2 class="display text-2xl">${by === 'day' ? '스키 데이' : '모아보기'}</h2></div>${viewToolbar(true)}`;
-  const days = shownDays().sort((a, b) => b.date.localeCompare(a.date));
-  if (!days.length) return head + `<div class="card p-8 text-center"><p class="display text-2xl mb-2">첫 스키 데이를 기다리는 중</p><p class="sub">드라이브 앱으로 "스키앨범/날짜" 폴더(예: 2026-12-05)에 사진을 올린 뒤 "새 사진 불러오기"를 눌러 주세요.</p></div>`;
+  if (state.category !== 'all' && !categories().includes(state.category)) state.category = 'all';
+  const head = `<div class="flex flex-wrap items-end justify-between gap-2 mb-3"><h2 class="display text-2xl">${by === 'day' ? (state.category === 'all' ? '앨범' : escapeHtml(state.category)) : '모아보기'}</h2></div>${categoryBar()}${viewToolbar(true)}`;
+  const days = shownDays().filter(inCategory).sort((a, b) => b.date.localeCompare(a.date));
+  if (!days.length) return head + `<div class="card p-8 text-center"><p class="display text-2xl mb-2">첫 앨범을 기다리는 중</p><p class="sub">구글 드라이브 앱에서 앨범 폴더 → <b>카테고리 폴더(예: 스키, 여행)</b> → <b>날짜 폴더(예: 2026-12-05 비발디)</b>를 만들고 사진을 올린 뒤 "드라이브와 맞추기"를 눌러 주세요.</p></div>`;
+  const showCat = state.category === 'all' && categories().length > 1;
   if (by !== 'day') return head + renderPeriods(by);
 
   const p = state.prefs, simple = p.info === 'simple';
@@ -192,9 +206,9 @@ function renderHome() {
     const editing = state.colorEdit && state.colorEdit.id === d.id;
     const shownColor = editing ? state.colorEdit.color : d.color;
     return `<div class="ticket-wrap" data-day="${escapeHtml(d.id)}"><button class="card ticket" data-action="day" data-id="${escapeHtml(d.id)}">
-      <div class="stub" style="background:${escapeHtml(shownColor || 'var(--ticket)')}"><span class="text-xs font-bold opacity-90">#${days.length - idx}</span><span class="display stub-date">${f.md}</span><span class="font-bold">${f.wd}요일</span></div>
+      <div class="stub" style="background:${escapeHtml(shownColor || 'var(--ticket)')}"><span class="text-xs font-bold opacity-90">${showCat ? escapeHtml(dayCategory(d)) : '#' + (days.length - idx)}</span><span class="display stub-date">${f.md}</span><span class="font-bold">${d.endDate ? '~' + escapeHtml(dayRange(d).split('~')[1]) : f.wd + '요일'}</span></div>
       <div class="p-3 pl-5">
-        <p class="font-extrabold mb-2 truncate" style="${isAdmin() ? 'padding-right:40px' : ''}">${escapeHtml(d.title || '제목 없음')}</p>
+        <p class="font-extrabold mb-2 truncate" style="${isAdmin() ? 'padding-right:40px' : ''}">${escapeHtml(dayTitle(d) || '제목 없음')}</p>
         <div class="thumbs mb-2" style="grid-template-columns:repeat(${nThumb},minmax(0,1fr))">${thumbs.map((m, i) => `<img src="${escapeHtml(thumbOf(m))}" data-tid="${escapeHtml(tidOf(m))}" data-mid="${escapeHtml(m.id)}" data-slot="${i}" alt="">`).join('')}</div>
         ${simple ? `<span class="sub text-sm">사진 ${list.length - videos} · 영상 ${videos}</span>`
           : `<div class="flex flex-wrap items-center gap-2 text-sm"><span class="sub">사진 ${list.length - videos} · 영상 ${videos}</span>${kidChips(kidSet)}</div>`}
@@ -256,44 +270,45 @@ function colorPanel(d) {
     <div class="flex gap-2"><button class="btn btn-main" data-action="saveColor" ${busy}>저장</button><button class="btn btn-ghost" data-action="cancelColor">취소</button></div></div>`;
 }
 
-// 스키 데이 상세
+// 앨범(날짜 폴더) 상세
 function renderDay() {
   const d = dayById(state.dayId);
-  if (!d || d.status === 'hidden') return `<div class="card p-6">스키 데이를 찾을 수 없어요. <button class="btn btn-ghost mt-3" data-route="home">목록으로</button></div>`;
+  if (!dayVisible(d)) return `<div class="card p-6">앨범을 찾을 수 없어요. 드라이브에서 폴더를 지웠거나 이름을 바꿨을 수 있어요. <button class="btn btn-ghost mt-3" data-route="home">목록으로</button></div>`;
+  const isSki = dayCategory(d) === CONFIG.SKI_CATEGORY;
   const f = fmtDate(d.date);
   const all = mediaOfDay(d.id);
   state.viewerList = state.dayFilter === 'all' ? all : all.filter(m => m.type === state.dayFilter);
   const busy = state.pending.has(d.id);
   const titleBlock = state.editingTitle && isAdmin()
     ? `<form id="titleForm" class="flex flex-wrap gap-2 items-center" style="flex:1;min-width:240px">
-        <label for="titleInput" class="sr-only">스키 데이 제목</label>
-        <input id="titleInput" type="text" maxlength="${CONFIG.TITLE_MAX}" value="${escapeHtml(d.title || '')}" placeholder="예: 셋째 처음 리프트 탄 날" style="flex:1;min-width:180px">
+        <label for="titleInput" class="sr-only">앨범 제목</label>
+        <input id="titleInput" type="text" maxlength="${CONFIG.TITLE_MAX}" value="${escapeHtml(d.title || '')}" placeholder="${escapeHtml(d.folderTitle || (isSki ? '예: 셋째 처음 리프트 탄 날' : '예: 제주 바다에서 첫 수영'))}" style="flex:1;min-width:180px">
         <button type="submit" class="btn btn-main" ${busy ? 'disabled' : ''}>저장</button>
         <button type="button" class="btn btn-ghost" data-action="cancelTitle">취소</button>
       </form>`
-    : `<h2 class="display text-3xl">${escapeHtml(d.title || '제목 없음')}</h2>`;
+    : `<h2 class="display text-3xl">${escapeHtml(dayTitle(d) || '제목 없음')}</h2>`;
   const filters = [['all', '전체', all.length], ['photo', '사진', all.filter(m => m.type === 'photo').length], ['video', '영상', all.filter(m => m.type === 'video').length]];
   return `<button class="btn btn-ghost mb-3" data-action="back"><i data-lucide="chevron-left" class="w-4 h-4"></i>목록</button>
-  <p class="font-bold" style="color:${escapeHtml(d.color || 'var(--ticket)')}">${escapeHtml(d.date.replace(/-/g, '.'))} ${f.wd}요일</p>
+  <p class="font-bold" style="color:${escapeHtml(d.color || 'var(--ticket)')}"><span class="cat-badge">${escapeHtml(dayCategory(d))}</span> ${escapeHtml(d.date.slice(0, 4))}.${escapeHtml(dayRange(d))} ${d.endDate ? '' : f.wd + '요일'}</p>
   <div class="flex flex-wrap items-end justify-between gap-3 mb-3">
     ${titleBlock}
     ${isAdmin() && !state.editingTitle ? `<button class="btn btn-ghost" data-action="editTitle"><i data-lucide="pencil" class="w-4 h-4"></i>제목 바꾸기</button>` : ''}
   </div>
-  <div class="card p-3 mb-4 flex flex-wrap items-center justify-between gap-2">
+  ${isSki && CONFIG.SEASON_APP_URL ? `<div class="card p-3 mb-4 flex flex-wrap items-center justify-between gap-2">
     <p class="sub text-sm">날씨·슬로프·가족 일기는 스키 정복 앱에 적어요.</p>
-    ${CONFIG.SEASON_APP_URL ? `<a class="btn btn-ghost" href="${escapeHtml(CONFIG.SEASON_APP_URL)}" target="_blank" rel="noopener"><i data-lucide="book-open" class="w-4 h-4"></i>이날 스키 일기 보기</a>` : ''}
-  </div>
+    <a class="btn btn-ghost" href="${escapeHtml(CONFIG.SEASON_APP_URL)}" target="_blank" rel="noopener"><i data-lucide="book-open" class="w-4 h-4"></i>이날 스키 일기 보기</a>
+  </div>` : ''}
   <div class="flex flex-wrap gap-2 mb-3" role="tablist">${filters.map(([key, label, n]) => `
     <button class="btn ${state.dayFilter === key ? 'btn-main' : 'btn-ghost'}" role="tab" aria-selected="${state.dayFilter === key}" data-action="dayFilter" data-id="${key}">${label} <span class="opacity-80 text-sm">${n}</span></button>`).join('')}</div>
   ${viewToolbar(false)}
   ${mediaGrid(state.viewerList, state.dayFilter === 'video' ? '이날은 영상이 없어요.' : '아직 사진이 없어요.')}
   ${isAdmin() ? (state.confirmDayDelete
     ? `<div class="card p-4 mt-6" style="border-color:#e11d48">
-        <p class="font-bold mb-1">이 스키 데이를 앨범에서 뺄까요?</p>
+        <p class="font-bold mb-1">이 앨범을 목록에서 뺄까요?</p>
         <p class="sub text-sm mb-3">드라이브의 날짜 폴더와 사진은 그대로 남아요. 설정에서 언제든 되살릴 수 있어요.</p>
         <div class="flex flex-wrap gap-2"><button class="btn" style="background:#e11d48;color:#fff" data-action="hideDay">앨범에서 빼기</button>
         <button class="btn btn-ghost" data-action="cancelDayDelete">취소</button></div></div>`
-    : `<div class="mt-6 text-right"><button class="btn btn-ghost" style="color:#e11d48" data-action="askDayDelete"><i data-lucide="trash-2" class="w-4 h-4"></i>이 스키 데이 지우기</button></div>`) : ''}`;
+    : `<div class="mt-6 text-right"><button class="btn btn-ghost" style="color:#e11d48" data-action="askDayDelete"><i data-lucide="trash-2" class="w-4 h-4"></i>이 앨범 목록에서 빼기</button></div>`) : ''}`;
 }
 
 // 가족별 앨범 (아이들 + 아빠·엄마)
@@ -325,7 +340,7 @@ function renderHiddenList() {
   const trashed = state.media.filter(m => m.status === 'trashed').length;
   return `<div><p class="font-bold text-sm mb-2">앨범에서 뺀 것</p>
     ${!days.length && !media.length ? '<p class="sub text-sm">없어요.</p>' : ''}
-    ${days.map(d => `<div class="flex items-center justify-between gap-2 py-1"><span>📅 ${escapeHtml(d.date)} ${escapeHtml(d.title || '')}</span>
+    ${days.map(d => `<div class="flex items-center justify-between gap-2 py-1"><span>📅 ${escapeHtml(dayCategory(d))} · ${escapeHtml(d.date)} ${escapeHtml(dayTitle(d))}</span>
       <button class="btn btn-ghost" data-action="restore" data-kind="day" data-id="${escapeHtml(d.id)}">되살리기</button></div>`).join('')}
     ${media.length ? `<div class="grid-media size-M mt-2">${media.map(m => `<div class="tile" style="cursor:default"><img src="${escapeHtml(thumbOf(m))}" data-tid="${escapeHtml(tidOf(m))}" alt="">
       <button class="btn" style="position:absolute;left:4px;right:4px;bottom:4px;min-height:36px;background:rgba(0,0,0,.65);color:#fff;font-size:13px" data-action="restore" data-kind="media" data-id="${escapeHtml(m.id)}">되살리기</button></div>`).join('')}</div>` : ''}
@@ -367,6 +382,13 @@ function renderSettings() {
     <label class="flex items-center gap-2 text-sm" style="min-height:44px"><input type="checkbox" data-action="toggleVideoInline" ${p.videoInline ? 'checked' : ''} style="width:20px;height:20px">
       영상을 앨범 안에서 바로 재생하기 (끄면 사진처럼 멈춘 그림 + 드라이브에서 재생 버튼)</label>
   </section>
+  ${isAdmin() ? `<section class="card p-5">
+    <form class="grid gap-1" data-form="albumName">
+      <label for="albumNameInput" class="font-bold">앨범 이름</label>
+      <div class="flex flex-wrap gap-2"><input id="albumNameInput" type="text" maxlength="${CONFIG.NAME_MAX}" value="${escapeHtml(state.albumName)}" placeholder="${CONFIG.DEFAULT_NAME}" style="flex:1;min-width:180px">
+      <button type="submit" class="btn btn-main">저장</button></div>
+      <p class="sub text-sm">가족 모두의 화면 맨 위와 잠금 화면에 이 이름이 보여요.</p></form>
+  </section>` : ''}
   <section class="card p-5 grid gap-5">
     <p class="text-sm"><b>${isAdmin() ? '관리자' : '가족 보기'}</b>로 들어와 있어요. ${CONFIG.USE_DUMMY ? '(체험 모드: 가짜 데이터)' : ''}</p>
     ${isAdmin() ? pwBox('familyPw', state.hasFamily ? '가족 비밀번호 바꾸기' : '가족 비밀번호 정하기',

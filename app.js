@@ -15,7 +15,13 @@ const CONFIG = {
   TIMEOUT: 30000,
   // 스키 정복 앱 주소 (스키 일기로 돌아가는 버튼용, 확인 필요)
   SEASON_APP_URL: 'https://knsupolo.github.io/ski-season-2627/',
-  TITLE_MAX: 40,                     // 스키 데이 제목 최대 글자
+  TITLE_MAX: 40,                     // 앨범(날짜 폴더) 제목 최대 글자
+  NAME_KEY: 'skialbum_name',         // 앨범 이름 (잠금 화면에 바로 보이게 기기에 기억)
+  DEFAULT_NAME: '우리 가족 앨범',
+  NAME_MAX: 20,
+  SKI_CATEGORY: '스키',              // 이 카테고리에서만 '스키 일기 보기' 버튼
+  SYNC_KEY: 'skialbum_lastsync',     // 마지막 자동 맞추기 시각
+  AUTO_SYNC_MIN: 10,                 // 관리자가 앱을 열면 10분마다 한 번 드라이브와 자동으로 맞춤
   CAPTION_MAX: 60,                   // 사진 한 줄 설명 최대 글자
   MIN_PASSWORD: 6,
   THUMB_BATCH: 20,                   // 썸네일 한 번에 받을 개수 (서버와 같게)
@@ -47,7 +53,10 @@ const state = {
   hasFamily: false,    // 가족 비밀번호를 정했는지
   route: 'home',       // 현재 화면
   dayId: null,         // 열어 본 스키 데이
-  kidId: 'kid1',       // 아이별 탭에서 고른 아이
+  kidId: 'kid1',       // 가족별 탭에서 고른 사람
+  category: 'all',     // 앨범 목록에서 고른 카테고리 (all = 전체)
+  albumName: '',       // 앨범 이름 (서버에 저장, 모두 같은 이름)
+  syncing: false,      // 드라이브와 맞추는 중
   dayFilter: 'all',    // 스키 데이 상세: all(전체) / photo(사진) / video(영상)
   kids: [], days: [], media: [],
   thumbs: {},          // 받은 작은 썸네일 { mediaId: 그림 }
@@ -111,6 +120,16 @@ function applyTheme() {
 loadPrefs();
 applyTheme();
 
+// 앨범 이름을 화면 곳곳(잠금 화면, 맨 위 제목, 브라우저 탭)에 넣기
+function applyAlbumName(name) {
+  if (name) { state.albumName = name; setSetting(CONFIG.NAME_KEY, name); }
+  const n = state.albumName || CONFIG.DEFAULT_NAME;
+  document.title = n;
+  ['lockTitle', 'albumTitle'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = n; });
+}
+state.albumName = getSetting(CONFIG.NAME_KEY) || CONFIG.DEFAULT_NAME;
+applyAlbumName();
+
 // 체험 모드 가짜 서버: 진짜처럼 잠깐 기다렸다가 답함 (시험 모드면 일부러 실패)
 function fakeServer(result, ms = 400) {
   return new Promise((resolve, reject) => setTimeout(() => {
@@ -153,7 +172,7 @@ async function api(action, payload = {}, timeout = CONFIG.TIMEOUT) {
 const store = {
   // 처음 비밀번호를 만들었는지
   async authStatus() {
-    if (CONFIG.USE_DUMMY) return { hasPassword: true, hasFamily: true };
+    if (CONFIG.USE_DUMMY) return { hasPassword: true, hasFamily: true, albumName: state.albumName };
     return api('authStatus');
   },
   // 비밀번호 확인 → (관리자는 Gmail 확인 코드 단계) → 입장권 저장 → 역할
@@ -192,7 +211,7 @@ const store = {
   },
   // 기억된 입장권이 아직 유효한지 → 역할
   async ping() {
-    if (CONFIG.USE_DUMMY) return fakeServer({ role: getSetting(CONFIG.TOKEN_KEY) === 'demo-family' ? 'family' : 'admin', hasFamily: true }, 200);
+    if (CONFIG.USE_DUMMY) return fakeServer({ role: getSetting(CONFIG.TOKEN_KEY) === 'demo-family' ? 'family' : 'admin', hasFamily: true, albumName: state.albumName }, 200);
     return api('ping');
   },
   async logout() {
@@ -236,14 +255,23 @@ const store = {
     return api('deleteMedia', { id });
   },
   // 드라이브 새 사진 불러오기 (많으면 여러 번 이어서)
+  // 드라이브와 맞추기: 새 사진 추가 + 폴더 이름 바꿈·옮김·지움 반영 (많으면 여러 번 이어서)
   async sync() {
-    if (CONFIG.USE_DUMMY) return fakeServer({ added: 0, wrongNames: [], nextCursor: null }, 900);
-    let added = 0, cursor = null, rounds = 0, wrongNames = [];
+    if (CONFIG.USE_DUMMY) return fakeServer({ added: 0, moved: 0, renamed: 0, removed: 0, wrongNames: [], nextCursor: null }, 900);
+    const sum = { added: 0, moved: 0, renamed: 0, removed: 0, wrongNames: [], nextCursor: null };
+    let cursor = null, rounds = 0;
     do {
       const r = await api('syncFolder', { cursor }, 360000); // 서버 6분 한도에 맞춤
-      added += r.added || 0; cursor = r.nextCursor; wrongNames = r.wrongNames || []; rounds++;
+      ['added', 'moved', 'renamed', 'removed'].forEach(k => { sum[k] += r[k] || 0; });
+      cursor = r.nextCursor; sum.wrongNames = r.wrongNames || []; rounds++;
     } while (cursor !== null && cursor !== undefined && rounds < 10);
-    return { added, nextCursor: cursor, wrongNames };
+    sum.nextCursor = cursor;
+    setSetting(CONFIG.SYNC_KEY, String(Date.now()));
+    return sum;
+  },
+  async setAlbumName(name) {
+    if (CONFIG.USE_DUMMY) return fakeServer({ albumName: name });
+    return api('setAlbumName', { name });
   },
 };
 
@@ -364,9 +392,23 @@ const kidById = id => state.kids.find(k => k.id === id);
 const dayById = id => state.days.find(d => d.id === id);
 const mediaById = id => state.media.find(m => m.id === id);
 // 숨김(hidden)·휴지통(trashed) 사진과 숨긴 스키 데이는 화면에서 뺌
-const isShown = m => m.status !== 'hidden' && m.status !== 'trashed' && (dayById(m.dayId) || {}).status !== 'hidden';
+// 앨범 상태: ok(보임) / hidden(앨범에서 뺌) / missing(드라이브에서 폴더가 사라짐) / merged(중복이라 합쳐짐)
+const dayVisible = d => !!d && (!d.status || d.status === 'ok');
+const isShown = m => m.status !== 'hidden' && m.status !== 'trashed' && m.status !== 'missing' && dayVisible(dayById(m.dayId));
 const shownMedia = () => state.media.filter(isShown);
-const shownDays = () => state.days.filter(d => d.status !== 'hidden');
+const shownDays = () => state.days.filter(dayVisible);
+// 카테고리 (예전 폴더는 카테고리 칸이 비어 있으면 '스키')
+const dayCategory = d => (d && d.category) || CONFIG.SKI_CATEGORY;
+const inCategory = d => state.category === 'all' || dayCategory(d) === state.category;
+const categories = () => [...new Set(shownDays().map(dayCategory))].sort((a, b) => a === CONFIG.SKI_CATEGORY ? -1 : b === CONFIG.SKI_CATEGORY ? 1 : a.localeCompare(b));
+// 제목: 앱에서 적은 제목 → 없으면 드라이브 폴더 이름 뒤의 제목
+const dayTitle = d => (d && (d.title || d.folderTitle)) || '';
+// 날짜 표시 (여러 날이면 12.05~12.08)
+function dayRange(d) {
+  const a = d.date.slice(5).replace('-', '.');
+  if (!d.endDate) return a;
+  return a + '~' + (d.endDate.slice(0, 4) !== d.date.slice(0, 4) ? d.endDate.slice(2).replace(/-/g, '.') : d.endDate.slice(5).replace('-', '.'));
+}
 const mediaOfDay = id => state.media.filter(m => m.dayId === id && isShown(m));
 const isAdmin = () => state.role === 'admin';
 // 스키 데이 대표 사진 (지정 없으면 첫 사진)
@@ -429,7 +471,7 @@ async function hideDay(d) {
   await store.saveDay(d.id, { status: 'hidden' });
   d.status = 'hidden';
   state.confirmDayDelete = false;
-  showToast('이 스키 데이를 앨범에서 뺐어요. 설정에서 되살릴 수 있어요.');
+  showToast('이 앨범을 목록에서 뺐어요. 설정에서 되살릴 수 있어요.');
   renderHero();
   goBack();
 }
